@@ -22,8 +22,8 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 1 | Data: Online Retail II (UCI, CC BY 4.0) in `data/raw/` | Claude | Done |
 | 2 | Clean → `data/processed/sales_clean.csv.gz`, `returns.csv.gz`, `cleaning_report.json` | Claude | Done |
 | 3 | Daily table → `data/processed/daily.csv.gz`, `daily_report.json` (`aiaxon_ml/daily.py`, `run_daily.py`) | Claude | Done (2026-12-01) |
-| 4 | Features | Claude | **Next** |
-| 5 | Time-based split | Team (Claude reviews) | Pending |
+| 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
+| 5 | Time-based split | Team (Claude reviews) | **Next** |
 | 6 | Baselines + WAPE | Team (Claude reviews) | Pending |
 | 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | Pending |
 | 8 | Repeat on REES46 jewelry store data (generalisation) | Team | Later |
@@ -78,11 +78,37 @@ one model can predict any of the next 28 days without feeding its own prediction
 - Price: price, price ÷ product's median price, price change vs 28 days earlier.
 - Product: days since first sale, mean demand level (from training period only).
 
+## Step 4 — result and decisions (verified 2026-12-01)
+
+- 929,247 rows × 19 features (+ `stock_code, date, t, units`). `t` = position of the day in the shop's
+  trading calendar. `train_end` = 2011-10-05 (everything before the last 28 + 28 trading days).
+- **Decision: lags are in trading days, not calendar days.** The test window is 28 *trading* days
+  (~33 calendar days, more over Christmas), so a 28-calendar-day lag would reach into the window being
+  forecast. Lags 28/35/42/56 and the rolling windows therefore count trading days; only the yearly lag
+  is 364 calendar days (same weekday, always far in the past). Consequence for step 6: the seasonal
+  naive baseline must also be `units_lag_28` (28 trading days back), not "28 calendar days", or the
+  baseline gets an unfair look into the future.
+- **Decision: no same-day price.** The price paid on a day falls when big wholesale orders come in
+  (Spearman −0.37 between relative price and relative volume), so it would leak the target. All price
+  features use the last price known at the origin (t − 28): `price_at_origin`, `price_ratio`
+  (÷ the product's median price in training), `price_change_28` (vs t − 56).
+- `days_since_first_sale` is counted to the origin, not the target day (negative = not launched yet).
+- `first_day_after_closure` flags the first trading day after any non-Saturday closure: all UK bank
+  holidays and the Christmas break (11 days in the data).
+- Missing values stay NaN (HistGradientBoosting handles them): e.g. `units_lag_364d` is missing for
+  58 % of rows (no previous year), short lags for 6–11 % (start of a product's life).
+- `run_features.py` checks before saving: (1) lags and rolling means equal a slow direct recomputation
+  for 300 random rows; (2) **leakage test** — every value after an origin day is scrambled, the table is
+  rebuilt, and the features of the next 28 trading days must be identical (45,975 rows checked).
+- Known small leaks to mention in the report: a row exists only between a product's first and last
+  sale (step 3 rule), so the row itself says "this product is still on sale"; `product_mean_units` on
+  training rows includes that row's own target. Neither touches validation or test features.
+
 ## Steps 5–7 — guidance for the team
 
 - **Split by time, never randomly.** Test = last 28 trading days; validation = the 28 before; train =
   everything before. Random splits leak the future and inflate accuracy.
-- **Baselines first:** (a) seasonal naive = the value 28 days earlier (same weekday);
+- **Baselines first:** (a) seasonal naive = the value 28 *trading* days earlier (`units_lag_28`, see step 4);
   (b) mean of the last 28 days. A model that does not beat both is not useful.
 - **Model:** `HistGradientBoostingRegressor(loss="poisson")` (counts, never negative).
 - **Metric:** WAPE = Σ|actual − forecast| ÷ Σ actual, overall and for fast vs slow movers; also report
