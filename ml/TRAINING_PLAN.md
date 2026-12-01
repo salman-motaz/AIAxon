@@ -24,8 +24,8 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 3 | Daily table → `data/processed/daily.csv.gz`, `daily_report.json` (`aiaxon_ml/daily.py`, `run_daily.py`) | Claude | Done (2026-12-01) |
 | 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
 | 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01) |
-| 6 | Baselines + WAPE | Team (Claude reviews) | **Next** |
-| 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | Pending |
+| 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude (team asked, 2026-12-01) | Done on validation (2026-12-01) |
+| 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | **Next** |
 | 8 | Repeat on REES46 jewelry store data (generalisation) | Team | Later |
 
 Working mode (from `intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
@@ -123,6 +123,29 @@ one model can predict any of the next 28 days without feeding its own prediction
   year's peak is in train, so the yearly lag and `days_to_christmas` can help.
 - Rule: tune and compare models on **validation only**; run on test **once** at the end.
 
+## Step 6 — result on VALIDATION (verified 2026-12-01; test not scored yet)
+
+| Baseline | WAPE daily | WAPE 28-day total | Bias |
+|---|---|---|---|
+| seasonal naive (`units_lag_28`) | 135.3 % | 50.9 % | −3.6 % |
+| mean of last 28 days (`units_roll_mean_28`) | **104.2 %** | 51.2 % | −17.0 % |
+
+Fast movers (926 products, 86 % of units): daily 134.8 % / 102.0 %, 28-day total 48.4 % / 48.6 %.
+Slow movers (926): daily 138.3 % / 117.8 %, 28-day total 65.8 % / 66.6 %, bias −27 % / −40 %.
+
+- **Two WAPEs.** Daily = per product per day (strict). 28-day total = per product on the sum of the
+  window, which is what reorder quantity and stock-out date use; day-to-day timing errors cancel there.
+  Report both.
+- **Why daily WAPE is above 100 %:** checked, not a bug. Median daily sales are 1 unit, the 99.9th
+  percentile 529, max 4,848; the top 1 % of rows cause 24–28 % of all absolute error (wholesale spikes).
+- Both baselines under-forecast slow movers and the pre-Christmas ramp (negative bias).
+- Fast/slow = product's mean daily units in **train** vs the median product (`evaluate.movers`).
+- Fallback when a lag is missing: the product's training mean (0 % of rows for seasonal naive,
+  0.01 % for mean 28).
+- `run_baselines.py` checks the metric functions on hand-computed examples first.
+- **The bar for step 7:** beat 104.2 % daily and 50.9 % 28-day total on validation, with bias closer to 0.
+  Test numbers come once, at the end: `python run_baselines.py --test`.
+
 ## Steps 5–7 — guidance for the team
 
 - **Split by time, never randomly.** Test = last 28 trading days; validation = the 28 before; train =
@@ -130,8 +153,8 @@ one model can predict any of the next 28 days without feeding its own prediction
 - **Baselines first:** (a) seasonal naive = the value 28 *trading* days earlier (`units_lag_28`, see step 4);
   (b) mean of the last 28 days. A model that does not beat both is not useful.
 - **Model:** `HistGradientBoostingRegressor(loss="poisson")` (counts, never negative).
-- **Metric:** WAPE = Σ|actual − forecast| ÷ Σ actual, overall and for fast vs slow movers; also report
-  bias (Σ forecast ÷ Σ actual − 1).
+- **Metric:** WAPE = Σ|actual − forecast| ÷ Σ actual, daily and on the 28-day total per product, overall
+  and for fast vs slow movers; also report bias (Σ forecast ÷ Σ actual − 1). Code: `aiaxon_ml/evaluate.py`.
 - **For the report:** table of WAPE (baselines vs model), a few product plots, and the limitations below.
 
 ## Known limitations (write them in the report)
