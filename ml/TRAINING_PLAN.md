@@ -25,8 +25,8 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
 | 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01) |
 | 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude (team asked, 2026-12-01) | Done on validation (2026-12-01) |
-| 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | **Next** |
-| 8 | Repeat on REES46 jewelry store data (generalisation) | Team | Later |
+| 7 | HistGradientBoostingRegressor + WAPE vs baselines → `model_selection.json`, `model_test.json`, `reports/figures/` (`aiaxon_ml/model.py`, `run_model.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01); **test used once** |
+| 8 | Repeat on REES46 jewelry store data (generalisation) | Claude (team asked) | **Next** |
 
 Working mode (from `intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
 file; the team writes 5–7 and Claude reviews. Explain new concepts simply; talk to us in Arabic.
@@ -145,6 +145,48 @@ Slow movers (926): daily 138.3 % / 117.8 %, 28-day total 65.8 % / 66.6 %, bias �
 - `run_baselines.py` checks the metric functions on hand-computed examples first.
 - **The bar for step 7:** beat 104.2 % daily and 50.9 % 28-day total on validation, with bias closer to 0.
   Test numbers come once, at the end: `python run_baselines.py --test`.
+
+## Step 7 — result (verified 2026-12-01)
+
+**Selection (validation only).** 6 configurations × 8 tree counts = 48 candidates, all
+`HistGradientBoostingRegressor(loss="poisson")`, early stopping off (its random hold-out would mix past
+and future). Two picks were fixed **before** the test window was touched:
+- **HGB best WAPE**: 600 trees, 31 leaves, min 100 samples/leaf, training target capped per product at
+  its 95th percentile. Validation: daily 100.5 %, 28-day 49.1 %, bias −20.5 %.
+- **HGB unbiased** (best WAPE with |bias| ≤ 5 %): 200 trees, cap at 99th percentile. Validation: daily
+  110.9 %, 28-day 54.5 %, bias +0.7 %.
+- Why two: on intermittent data WAPE rewards forecasting low (capping spikes lowers the mean). A
+  forecast 20 % low means stock-outs, so the honest alternative is reported next to the winner.
+
+**Test (last 28 trading days, 2011-11-08 → 2011-12-09; models refit on train + validation; run once).**
+
+| Method | WAPE daily | WAPE 28-day total | Bias |
+|---|---|---|---|
+| seasonal naive | 111.8 % | **43.2 %** | −22.8 % |
+| mean 28 | 89.1 % | 46.3 % | −23.9 % |
+| HGB best WAPE | **86.2 %** | 45.7 % | −29.4 % |
+| HGB unbiased | 92.6 % | 47.6 % | **−13.4 %** |
+
+Fast movers: HGB best WAPE 83.7 % daily / 42.6 % 28-day. Slow movers: 101.1 % / 63.6 %, bias −51 %.
+Figures: `reports/figures/test_wape.png`, `reports/figures/test_top4_products.png`.
+
+**What this means (write it this way in the report):**
+- The model beats both baselines on daily WAPE (86.2 % vs 89.1 % and 111.8 %), but only by 3 points.
+  On the 28-day total, the number reorder decisions use, the plain seasonal naive is best (43.2 %).
+  The model does **not** clearly beat a simple method on this data.
+- Every method under-forecasts the pre-Christmas peak (bias −13 % to −29 %); the unbiased pick is the
+  least wrong. Slow movers are under-forecast by about half.
+- Permutation importance (validation): the product's training mean dominates (+21.6 points of WAPE
+  when shuffled); then day of week (+1.5), 28-day volatility (+1.5), price ratio (+0.5). Single lags
+  and rolling means add almost nothing at a 28-day horizon: daily wholesale orders are close to random
+  a month ahead.
+- **The test window is spent.** Any change made now must be judged on a new window, e.g. a
+  rolling-origin backtest over several 28-day windows earlier in 2011, not by re-running `--test`.
+
+**Ideas to improve (not done):** rolling-origin backtest instead of one window; forecast weekly totals
+instead of days; peak-season features (last year's November-December growth per product); bias
+correction learned on validation; Tweedie loss; one model with shorter lags for the first days of
+the horizon.
 
 ## Steps 5–7 — guidance for the team
 

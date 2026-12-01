@@ -11,7 +11,7 @@ method; in production each store's model trains on that store's own data.
 | 4 | Features (direct 28-trading-day horizon, leakage-tested) | `aiaxon_ml/features.py`, `run_features.py` |
 | 5 | Time split (train / valid / test by trading day) | `aiaxon_ml/split.py`, `run_split.py` |
 | 6 | Baselines (seasonal naive, mean 28) + WAPE/bias | `aiaxon_ml/baselines.py`, `aiaxon_ml/evaluate.py`, `run_baselines.py` |
-| 7 | HistGradientBoosting vs baselines | next |
+| 7 | HistGradientBoosting vs baselines (select on validation, test once) | `aiaxon_ml/model.py`, `run_model.py`, `reports/figures/` |
 
 **Full plan and current state: `TRAINING_PLAN.md`.**
 
