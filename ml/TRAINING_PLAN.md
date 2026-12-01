@@ -23,8 +23,8 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 2 | Clean → `data/processed/sales_clean.csv.gz`, `returns.csv.gz`, `cleaning_report.json` | Claude | Done |
 | 3 | Daily table → `data/processed/daily.csv.gz`, `daily_report.json` (`aiaxon_ml/daily.py`, `run_daily.py`) | Claude | Done (2026-12-01) |
 | 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
-| 5 | Time-based split | Team (Claude reviews) | **Next** |
-| 6 | Baselines + WAPE | Team (Claude reviews) | Pending |
+| 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01) |
+| 6 | Baselines + WAPE | Team (Claude reviews) | **Next** |
 | 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | Pending |
 | 8 | Repeat on REES46 jewelry store data (generalisation) | Team | Later |
 
@@ -103,6 +103,25 @@ one model can predict any of the next 28 days without feeding its own prediction
 - Known small leaks to mention in the report: a row exists only between a product's first and last
   sale (step 3 rule), so the row itself says "this product is still on sale"; `product_mean_units` on
   training rows includes that row's own target. Neither touches validation or test features.
+
+## Step 5 — result (verified 2026-12-01)
+
+| Window | Dates | Trading days | Rows | Products | Units | Zeros |
+|---|---|---|---|---|---|---|
+| train | 2009-12-01 → 2011-10-05 | 548 | 841,325 | 1,852 | 8,012,428 | 55.7 % |
+| valid | 2011-10-06 → 2011-11-07 | 28 | 45,975 | 1,662 | 527,961 | 48.9 % |
+| test | 2011-11-08 → 2011-12-09 | 28 | 41,947 | 1,607 | 654,689 | 33.9 % |
+
+- Split on `t` (trading-day index); train ends exactly on step 4's `train_end`, so product statistics
+  never saw validation or test. Every validation/test product also has training rows.
+- The three parts are not saved: steps 6–7 call `time_split(load_features(path))` from
+  `aiaxon_ml/split.py`, so there is one source of truth.
+- `run_split.py` checks: no rows lost, no overlap, 28 + 28 trading days, test is the last window,
+  train ends on `train_end`.
+- **Note for the report:** test is the pre-Christmas peak (≈ 24 % more units than validation, far
+  fewer zeros). Accuracy on it is accuracy in the busiest, hardest period, not a typical month. Last
+  year's peak is in train, so the yearly lag and `days_to_christmas` can help.
+- Rule: tune and compare models on **validation only**; run on test **once** at the end.
 
 ## Steps 5–7 — guidance for the team
 
