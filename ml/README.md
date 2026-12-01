@@ -12,6 +12,7 @@ method; in production each store's model trains on that store's own data.
 | 5 | Time split (train / valid / test by trading day) | `aiaxon_ml/split.py`, `run_split.py` |
 | 6 | Baselines (seasonal naive, mean 28) + WAPE/bias | `aiaxon_ml/baselines.py`, `aiaxon_ml/evaluate.py`, `run_baselines.py` |
 | 7 | HistGradientBoosting vs baselines (select on validation, test once) | `aiaxon_ml/model.py`, `run_model.py`, `reports/figures/` |
+| 8 | Same pipeline on REES46 jewelry store (generalisation) | `aiaxon_ml/jewelry.py`, `run_jewelry.py`, `run_model.py --dataset jewelry` |
 
 **Full plan and current state: `TRAINING_PLAN.md`.**
 

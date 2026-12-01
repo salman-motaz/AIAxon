@@ -156,3 +156,40 @@ def build_features(
         "share_missing": {c: round(float(table[c].isna().mean()), 4) for c in FEATURES if table[c].isna().any()},
     }
     return table, report
+
+
+def check_features(daily: pd.DataFrame, table: pd.DataFrame, train_end: pd.Timestamp, seed: int = 0) -> int:
+    """Run the step-4 checks; return how many rows the leakage test compared.
+
+    1. Spot check: lags and the 28-day rolling mean equal a slow direct recomputation.
+    2. Leakage test: scramble every value AFTER the origin `train_end`, rebuild, and require the
+       features of the next HORIZON trading days to be identical. A feature that peeks at the
+       future fails this test.
+    """
+    rng = np.random.default_rng(seed)
+    calendar = pd.DatetimeIndex(sorted(daily["date"].unique()))
+    by_product = {code: g.set_index("date")["units"] for code, g in daily.groupby("stock_code")}
+    for i in rng.choice(len(table), min(300, len(table)), replace=False):
+        row = table.iloc[i]
+        series = by_product[row["stock_code"]]
+        t = int(row["t"])
+        for k in (28, 56):
+            expected = series.get(calendar[t - k], np.nan) if t - k >= 0 else np.nan
+            assert np.isclose(row[f"units_lag_{k}"], expected, equal_nan=True), (row["stock_code"], row["date"], k)
+        window = [series.get(calendar[j], np.nan) for j in range(t - HORIZON - 27, t - HORIZON + 1) if j >= 0]
+        expected = np.mean(window) if len(window) == 28 and not np.isnan(window).any() else np.nan
+        assert np.isclose(row["units_roll_mean_28"], expected, equal_nan=True), (row["stock_code"], row["date"])
+
+    origin_t = int(np.searchsorted(calendar, train_end))
+    future = daily["date"] > calendar[origin_t]
+    scrambled = daily.copy()
+    scrambled.loc[future, "units"] = rng.integers(0, 10_000, future.sum())
+    scrambled.loc[future, "price"] = rng.uniform(0.01, 100, future.sum())
+    table_s, _ = build_features(scrambled, train_end)
+    window = (table["t"] > origin_t) & (table["t"] <= origin_t + HORIZON)
+    assert window.sum() > 0
+    a = table.loc[window, FEATURES].reset_index(drop=True)
+    b = table_s.loc[window, FEATURES].reset_index(drop=True)
+    pd.testing.assert_frame_equal(a, b, check_dtype=False)
+    assert (table.loc[window, "units"].to_numpy() != table_s.loc[window, "units"].to_numpy()).any()
+    return int(window.sum())

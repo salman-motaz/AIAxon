@@ -26,7 +26,7 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01) |
 | 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude (team asked, 2026-12-01) | Done on validation (2026-12-01) |
 | 7 | HistGradientBoostingRegressor + WAPE vs baselines → `model_selection.json`, `model_test.json`, `reports/figures/` (`aiaxon_ml/model.py`, `run_model.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01); **test used once** |
-| 8 | Repeat on REES46 jewelry store data (generalisation) | Claude (team asked) | **Next** |
+| 8 | Repeat on REES46 jewelry store data → `data/processed/jewelry/`, `reports/figures/jewelry/` (`aiaxon_ml/jewelry.py`, `run_jewelry.py`, `run_model.py --dataset jewelry`) | Claude (team asked, 2026-12-01) | Done (2026-12-01); **test used once** |
 
 Working mode (from `intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
 file; the team writes 5–7 and Claude reviews. Explain new concepts simply; talk to us in Arabic.
@@ -187,6 +187,56 @@ Figures: `reports/figures/test_wape.png`, `reports/figures/test_top4_products.pn
 instead of days; peak-season features (last year's November-December growth per product); bias
 correction learned on validation; Tweedie loss; one model with shorter lags for the first days of
 the horizon.
+
+## Step 8 — second store: REES46 jewelry (verified 2026-12-01)
+
+Same code and rules as steps 2–7 (only the loader `aiaxon_ml/jewelry.py` is new); every check,
+including the leakage test, passed.
+
+**Data.** Kaggle "eCommerce purchase history from jewelry store" (REES46), downloaded 2026-12-01 to
+`data/raw/rees46_jewelry/` (git-ignored); licence not checked. 95,911 lines → 87,918 after cleaning:
+2,589 exact duplicates dropped; 5,199 lines of products that never have a price dropped; partial last day
+(2021-12-01) dropped. Customer fields are not loaded. **Assumptions:** shop time zone Europe/Moscow;
+identical lines are logging duplicates, not 2 units.
+
+**How it differs from Online Retail II:** sells 7 days a week (1,082 of 1,096 days); demand grew about
+10× in 3 years with a sharp Black Friday / December peak; products sell rarely. With the same cut-off
+(≥ 100 selling days) only **55 of 8,271 products** remain, covering **12 % of units**; 86 % of rows are
+zeros. Validation has only 432 units, so its numbers are noisy.
+
+| Method | Validation daily / 28-day / bias | **Test** daily / 28-day / bias |
+|---|---|---|
+| seasonal naive | 172.7 % / 67.1 % / +23 % | 102.3 % / 73.0 % / −70 % |
+| mean 28 | 184.8 % / 81.0 % / +59 % | 100.7 % / 73.3 % / −68 % |
+| HGB best WAPE (cap 95 %) | **137.4 %** / 51.6 % / −30 % | **100.0 %** / 78.8 % / −79 % |
+| HGB unbiased (no cap, 100 trees) | 150.9 % / **48.0 %** / −5 % | 100.5 % / 74.2 % / −73 % |
+
+Test = 2021-11-03 → 2021-11-30: units tripled vs validation (1,378 vs 432). Figures:
+`reports/figures/jewelry/`.
+
+**What this means (write it this way in the report):**
+- On validation the model clearly beats both baselines (daily 137 % vs 173 %; 28-day 48 % vs 67 %).
+- On test, **no method works**: all forecast 68–79 % too low, and a daily WAPE of 100 % is what
+  forecasting **zero** every day scores. A demand jump of 3× in one month (Black Friday 2021) is not in
+  any feature known 28 days earlier; last year's peak was much smaller in absolute terms.
+- **Generalisation finding:** the method transfers (same code, all checks pass, beats baselines on
+  validation), but a 28-day-ahead daily model cannot anticipate a promotion-driven surge. In the
+  product this is exactly where the merchant's own plan (promotions calendar, A1 promo uplift) must
+  enter as a feature, and where a forecast must show its uncertainty instead of a single number.
+- **Reference point for both stores:** forecasting 0 every day gives WAPE = 100 % and bias = −100 %.
+  On Online Retail II the model (86.2 %) is better than that; on the jewelry test it is not.
+
+## Overall conclusion of steps 1–8 (for the report)
+
+1. The pipeline is leakage-tested and reproducible on two very different stores with the same code.
+2. On Online Retail II the HGB model beats both baselines on daily WAPE (86.2 % vs 89.1 % / 111.8 %),
+   but not on the 28-day total, where seasonal naive is best (43.2 %). The gain is small.
+3. On the jewelry store the model wins clearly on validation but fails with every other method on a
+   Black-Friday test month.
+4. All methods under-forecast peaks. For stock decisions, under-forecasting means stock-outs, so bias
+   must be reported next to WAPE, and a model must not be chosen on WAPE alone.
+5. Next methodological steps (not done): rolling-origin backtest over several windows; weekly targets;
+   promotions/peak features; prediction intervals (e.g. quantile loss) so the product can show a range.
 
 ## Steps 5–7 — guidance for the team
 
