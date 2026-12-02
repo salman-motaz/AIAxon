@@ -1,6 +1,6 @@
 # Training plan — demand forecasting (handoff)
 
-Read `intent.md` first (project goals, decisions, how to work with us). This file is the plan for the
+Read `docs/intent.md` first (project goals, decisions, how to work with us). This file is the plan for the
 first ML model and the exact state of the work. Update the **Status** table when a step is done.
 
 ## What the model is for
@@ -28,7 +28,7 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 7 | HistGradientBoostingRegressor + WAPE vs baselines | Team (Claude reviews) | Pending |
 | 8 | Repeat on REES46 jewelry store data (generalisation) | Team | Later |
 
-Working mode (from `intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
+Working mode (from `docs/intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
 file; the team writes 5–7 and Claude reviews. Explain new concepts simply; talk to us in Arabic.
 
 ## Facts about the data (verified 2026-12-01)
@@ -149,4 +149,4 @@ one model can predict any of the next 28 days without feeding its own prediction
   deleted; it is in an iCloud folder that is full):
   `cd ml && python3 -m venv .venv && source .venv/bin/activate && pip install pandas scikit-learn matplotlib jupyter openpyxl`
 - Repo: the folder is `~/growth-copilot` and points to `SalmanNairoukh/growth-copilot`; the official repo
-  is `salman-motaz/AIAxon` (see `intent.md`). Ask before pushing or changing remotes.
+  is `salman-motaz/AIAxon` (see `docs/intent.md`). Ask before pushing or changing remotes.
