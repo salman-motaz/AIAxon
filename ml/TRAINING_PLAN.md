@@ -1,0 +1,134 @@
+# Training plan — demand forecasting (handoff)
+
+Read `docs/intent.md` first (project goals, decisions, how to work with us). This file is the plan for the
+first ML model and the exact state of the work. Update the **Status** table when a step is done.
+
+## What the model is for
+
+One question: **how many units of each product will sell on each of the next 28 days?**
+It feeds: stock-out date, supplier reorder quantity, which products to advertise (scale best-sellers
+with stock, don't advertise items about to sell out, clearance ads for slow movers), promo uplift
+(actual − forecast), cash-flow forecast, seasonal preparation, and the what-if simulator.
+
+- In production: one model **per store**, trained on that store's own data.
+- Here: public data (Online Retail II) is used only to **develop the method and measure accuracy** for
+  the report. It is not the production model.
+- The LLM is never trained and never produces numbers.
+
+## Status
+
+| Step | What | Who | State |
+|---|---|---|---|
+| 1 | Data: Online Retail II (UCI, CC BY 4.0) in `data/raw/` | Claude | Done |
+| 2 | Clean → `data/processed/sales_clean.csv.gz`, `returns.csv.gz`, `cleaning_report.json` | Claude | Done |
+| 3 | Daily table → `data/processed/daily.csv.gz`, `daily_report.json` (`aiaxon_ml/daily.py`, `run_daily.py`) | Claude | Done (2026-12-01) |
+| 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
+| 5 | Time-based split | Claude | **Next** |
+| 6 | Baselines + WAPE | Claude | Pending |
+| 7 | HistGradientBoostingRegressor + WAPE vs baselines | Claude | Pending |
+| 8 | Repeat on REES46 jewelry store data (generalisation) | Claude | Later |
+
+Working mode (from `docs/intent.md` §14, decided 2026-12-02): **Claude writes all the ML** (data, features,
+models, evaluation) with a short explanation per file; the team reviews it in pull requests and must be able
+to defend every line. Explain new concepts simply; talk to us in Arabic.
+
+## Facts about the data (verified 2026-12-01)
+
+- Step 2 result: 1,067,371 raw lines → 996,987 clean sale lines; 4,699 products;
+  2009-12-01 → 2011-12-09; 604 selling days. Cleaning logic: `aiaxon_ml/clean.py`.
+- Each cancellation removes exactly one earlier identical sale (fixed a bug that removed ~3,000 too many).
+- **The shop never sells on Saturdays** (1 Saturday with sales in two years) and is **closed on UK bank
+  holidays and over Christmas** (e.g. 24 Dec – 3 Jan).
+- Products by number of selling days: ≥30 days: 3,274 · ≥100: 1,852 · ≥300: 448.
+- UK online gift retailer, many wholesale customers; very spiky orders (a few lines of 10,000+ units).
+- **No inventory data**, so stock-out days cannot be identified in this dataset.
+
+## Step 3 — result (verified 2026-12-01)
+
+- 604 trading days (2009-12-01 → 2011-12-09). The one Saturday with sales (2009-12-05, 30 invoices) is a
+  real trading day and stays in the calendar.
+- Cut-off: ≥ 100 selling days → **1,852 of 4,699 products kept**, covering **85.3 % of all units**
+  (9,195,078 of 10,782,758).
+- **929,247 rows**; **54.4 % are zeros** (real zero demand on open days inside a product's life).
+  Rows per product: 106–604, median 588.
+- Columns: `stock_code, date, units, price, price_carried` (`price_carried` = no sale that day, price
+  carried forward).
+- `run_daily.py` checks every rule before saving: no row on a closed day, no duplicate product/day,
+  total units equal the input for kept products, no missing price, no zeros outside first/last sale,
+  no missing trading day inside a product's life.
+
+## Step 3 — daily table (rules)
+
+1. Build a **trading-day calendar**: days on which the shop sold anything. Do **not** fill closed days
+   (Saturdays, holidays) with zeros: a closed day is not zero demand.
+2. Aggregate per `stock_code` per date: units = sum of quantity; price = median unit price that day.
+3. For each product, fill **zeros only between its first and its last sale** (not before launch, not after
+   it was discontinued). Zero on an open day inside that window = real zero demand.
+4. Keep products with enough history to learn from (start with ≥ 100 selling days; record the cut-off).
+5. Price on zero-sale days: carry the last known price forward (it is the price the customer saw).
+6. Save to `data/processed/daily.csv.gz` with a short report (products kept, rows, share of zeros).
+
+## Step 4 — features (no leakage)
+
+Use a **direct 28-day-horizon** design: every feature must be known 28 days before the target day, so
+one model can predict any of the next 28 days without feeding its own predictions back in.
+
+- Lags of units: 28, 35, 42, 56, 364 days (in trading-day-aware terms; shift on the calendar, not rows).
+- Rolling mean / std of units over 7 and 28 days, computed on the series **shifted by 28**.
+- Calendar: day of week, month, week of year, days to Christmas, is-first-trading-day-after-closure.
+- Price: price, price ÷ product's median price, price change vs 28 days earlier.
+- Product: days since first sale, mean demand level (from training period only).
+
+## Step 4 — result and decisions (verified 2026-12-01)
+
+- 929,247 rows × 19 features (+ `stock_code, date, t, units`). `t` = position of the day in the shop's
+  trading calendar. `train_end` = 2011-10-05 (everything before the last 28 + 28 trading days).
+- **Decision: lags are in trading days, not calendar days.** The test window is 28 *trading* days
+  (~33 calendar days, more over Christmas), so a 28-calendar-day lag would reach into the window being
+  forecast. Lags 28/35/42/56 and the rolling windows therefore count trading days; only the yearly lag
+  is 364 calendar days (same weekday, always far in the past). Consequence for step 6: the seasonal
+  naive baseline must also be `units_lag_28` (28 trading days back), not "28 calendar days", or the
+  baseline gets an unfair look into the future.
+- **Decision: no same-day price.** The price paid on a day falls when big wholesale orders come in
+  (Spearman −0.37 between relative price and relative volume), so it would leak the target. All price
+  features use the last price known at the origin (t − 28): `price_at_origin`, `price_ratio`
+  (÷ the product's median price in training), `price_change_28` (vs t − 56).
+- `days_since_first_sale` is counted to the origin, not the target day (negative = not launched yet).
+- `first_day_after_closure` flags the first trading day after any non-Saturday closure: all UK bank
+  holidays and the Christmas break (11 days in the data).
+- Missing values stay NaN (HistGradientBoosting handles them): e.g. `units_lag_364d` is missing for
+  58 % of rows (no previous year), short lags for 6–11 % (start of a product's life).
+- `run_features.py` checks before saving: (1) lags and rolling means equal a slow direct recomputation
+  for 300 random rows; (2) **leakage test** — every value after an origin day is scrambled, the table is
+  rebuilt, and the features of the next 28 trading days must be identical (45,975 rows checked).
+- Known small leaks to mention in the report: a row exists only between a product's first and last
+  sale (step 3 rule), so the row itself says "this product is still on sale"; `product_mean_units` on
+  training rows includes that row's own target. Neither touches validation or test features.
+
+## Steps 5–7 — guidance for the team
+
+- **Split by time, never randomly.** Test = last 28 trading days; validation = the 28 before; train =
+  everything before. Random splits leak the future and inflate accuracy.
+- **Baselines first:** (a) seasonal naive = the value 28 *trading* days earlier (`units_lag_28`, see step 4);
+  (b) mean of the last 28 days. A model that does not beat both is not useful.
+- **Model:** `HistGradientBoostingRegressor(loss="poisson")` (counts, never negative).
+- **Metric:** WAPE = Σ|actual − forecast| ÷ Σ actual, overall and for fast vs slow movers; also report
+  bias (Σ forecast ÷ Σ actual − 1).
+- **For the report:** table of WAPE (baselines vs model), a few product plots, and the limitations below.
+
+## Known limitations (write them in the report)
+
+- No stock data: zero sales may hide stock-outs (censored demand). In the product, inventory snapshots
+  will mark stock-out days and exclude them from training; here this cannot be done.
+- Wholesale spikes: one 10,000-unit order distorts a product's series; consider capping per-line
+  quantity for training and say so.
+- One UK retailer: accuracy here does not guarantee accuracy for every store; step 8 checks a second dataset.
+
+## Environment
+
+- Run everything from `ml/`. `data/` is git-ignored.
+- On the Mac, create the venv inside the project (the old one in `~/Desktop/ml` is obsolete and can be
+  deleted; it is in an iCloud folder that is full):
+  `cd ml && python3 -m venv .venv && source .venv/bin/activate && pip install pandas scikit-learn matplotlib jupyter openpyxl`
+- Repo: the folder is `~/AIAxon` and `origin` is `salman-motaz/AIAxon` (renamed from `~/growth-copilot`
+  on 2026-12-02). Ask before pushing to `main` or changing remotes.

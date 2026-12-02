@@ -1,0 +1,16 @@
+# AIAxon — ML
+
+Demand forecasting first (see `docs/intent.md`, §6 and §9.1). Public data is used to develop and measure the
+method; in production each store's model trains on that store's own data.
+
+| Step | What | Where |
+|---|---|---|
+| 1 | Online Retail II (UCI, CC BY 4.0) in `data/raw/` | done |
+| 2 | Clean: sales vs returns, remove fees/adjustments and cancelled sales | `notebooks/01_clean.ipynb`, `aiaxon_ml/clean.py` |
+| 3 | Daily table: one row per product per trading day | `aiaxon_ml/daily.py`, `run_daily.py` |
+| 4 | Features (direct 28-trading-day horizon, leakage-tested) | `aiaxon_ml/features.py`, `run_features.py` |
+| 5–7 | Time split, Seasonal Naive baseline, HistGradientBoosting, WAPE | written by the team |
+
+**Full plan and current state: `TRAINING_PLAN.md`.**
+
+Run everything from this folder. `data/` is not committed to Git.
