@@ -278,7 +278,7 @@ Full detail: Technical Foundation doc (https://claude.ai/artifact/43513ZsxWeHKAd
 10. Tests first for anything that computes money, changes the store, or is an anti-goal in §10.
 
 ### Working with Claude
-- Claude writes the risky infrastructure (security, isolation, migrations, login, platform connections, the part that carries out actions, CI). The team writes the business logic (decision rules, calculations, screens) and Claude reviews it. Every file comes with a short explanation.
+- Claude writes the risky infrastructure (security, isolation, migrations, login, platform connections, the part that carries out actions, CI) **and the ML** (data pipeline, features, models, evaluation); the team reviews the ML in pull requests and must be able to defend it. The team writes the business logic (decision rules, calculations, screens) and Claude reviews it. Every file comes with a short explanation.
 - **Ask the team first** (in addition to §0): deleting files or data, force-push, pushing to `main`, anything that costs money, acting outside for the team (publishing, app reviews, messaging), touching a real store, ad account, real data or secrets.
 - Time: 10–20 hours a week each — plan for the low end.
 
@@ -307,3 +307,4 @@ Full detail: Technical Foundation doc (https://claude.ai/artifact/43513ZsxWeHKAd
 | 2026-12-01 | Removed: deciding the proof method after the scope meeting with Dr. Harel | The team's request |
 | 2026-12-01 | **Final version.** Moataz's and Salman's intent files combined into one, with Moataz's as the base. Added from Salman's: technical choices and engineering rules, forecasting model, 5 beta users, more profit ideas after types 1–3, login, email alerts, usage events. Ads moved from "deferred" to "in stages" (§11). | Team decision |
 | 2026-12-02 | File moved from the repo root to `docs/intent.md`; `CLAUDE.md` and `AGENTS.md` updated to point to it | §0 says it lives there |
+| 2026-12-02 | ML is written by Claude and reviewed by the team (§14). The change-log lines lost when the file was rewritten on 2026-12-01 are not restored; the old file stays in git history | Team decision |
