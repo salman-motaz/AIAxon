@@ -23,13 +23,14 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 2 | Clean → `data/processed/sales_clean.csv.gz`, `returns.csv.gz`, `cleaning_report.json` | Claude | Done |
 | 3 | Daily table → `data/processed/daily.csv.gz`, `daily_report.json` (`aiaxon_ml/daily.py`, `run_daily.py`) | Claude | Done (2026-12-01) |
 | 4 | Features → `data/processed/features.csv.gz`, `features_report.json` (`aiaxon_ml/features.py`, `run_features.py`) | Claude | Done (2026-12-01) |
-| 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01) |
-| 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude (team asked, 2026-12-01) | Done on validation (2026-12-01) |
-| 7 | HistGradientBoostingRegressor + WAPE vs baselines → `model_selection.json`, `model_test.json`, `reports/figures/` (`aiaxon_ml/model.py`, `run_model.py`) | Claude (team asked, 2026-12-01) | Done (2026-12-01); **test used once** |
-| 8 | Repeat on REES46 jewelry store data (generalisation) | Claude (team asked) | **Next** |
+| 5 | Time-based split → `split_report.json` (`aiaxon_ml/split.py`, `run_split.py`) | Claude | Done (2026-12-01) |
+| 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude | Done on validation (2026-12-01) |
+| 7 | HistGradientBoostingRegressor + WAPE vs baselines → `model_selection.json`, `model_test.json`, `reports/figures/` (`aiaxon_ml/model.py`, `run_model.py`) | Claude | Done (2026-12-01); **test used once** |
+| 8 | Repeat on REES46 jewelry store data (generalisation) | Claude | **Next** |
 
-Working mode (from `docs/intent.md`): Claude writes steps 3–4 (data plumbing) with a short explanation per
-file; the team writes 5–7 and Claude reviews. Explain new concepts simply; talk to us in Arabic.
+Working mode (from `docs/intent.md` §14, decided 2026-12-02): **Claude writes all the ML** (data, features,
+models, evaluation) with a short explanation per file; the team reviews it in pull requests and must be able
+to defend every line. Explain new concepts simply; talk to us in Arabic.
 
 ## Facts about the data (verified 2026-12-01)
 
