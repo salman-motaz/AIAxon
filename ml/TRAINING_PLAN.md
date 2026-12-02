@@ -264,5 +264,5 @@ Test = 2021-11-03 → 2021-11-30: units tripled vs validation (1,378 vs 432). Fi
 - On the Mac, create the venv inside the project (the old one in `~/Desktop/ml` is obsolete and can be
   deleted; it is in an iCloud folder that is full):
   `cd ml && python3 -m venv .venv && source .venv/bin/activate && pip install pandas scikit-learn matplotlib jupyter openpyxl`
-- Repo: the folder is `~/growth-copilot` and points to `SalmanNairoukh/growth-copilot`; the official repo
-  is `salman-motaz/AIAxon` (see `docs/intent.md`). Ask before pushing or changing remotes.
+- Repo: the folder is `~/AIAxon` and `origin` is `salman-motaz/AIAxon` (renamed from `~/growth-copilot`
+  on 2026-12-02). Ask before pushing to `main` or changing remotes.
