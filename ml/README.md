@@ -1,6 +1,6 @@
 # AIAxon — ML
 
-Demand forecasting first (see `intent.md`, Profit levers). Public data is used to develop and measure the
+Demand forecasting first (see `docs/intent.md`, §6 and §9.1). Public data is used to develop and measure the
 method; in production each store's model trains on that store's own data.
 
 | Step | What | Where |
