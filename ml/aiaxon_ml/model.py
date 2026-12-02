@@ -27,6 +27,12 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 
 from aiaxon_ml.features import FEATURES
 
+# Settings tried when choosing a model (step 7 on validation, step 10 on the backtest folds).
+# Every config is trained with 600 trees; ITER_GRID are the tree counts scored from that one fit.
+MAX_ITER = 600
+ITER_GRID = (50, 100, 150, 200, 300, 400, 500, 600)
+MAX_ABS_BIAS = 0.05  # a pick may forecast at most 5 % too high or too low overall
+
 
 @dataclass(frozen=True)
 class ModelConfig:
@@ -73,3 +79,22 @@ def predict(model: HistGradientBoostingRegressor, df: pd.DataFrame) -> np.ndarra
 def predict_by_stage(model: HistGradientBoostingRegressor, df: pd.DataFrame) -> list[np.ndarray]:
     """Forecasts after every boosting iteration, to pick the number of trees on validation."""
     return list(model.staged_predict(df[FEATURES]))
+
+
+def predict_at_stages(model: HistGradientBoostingRegressor, df: pd.DataFrame, stages: tuple[int, ...]) -> dict[int, np.ndarray]:
+    """Forecasts after the given numbers of trees only (keeps memory small on big tables)."""
+    wanted, out = set(stages), {}
+    for n, f in enumerate(model.staged_predict(df[FEATURES]), start=1):
+        if n in wanted:
+            out[n] = f
+    return out
+
+
+CANDIDATES = [
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=31, min_samples_leaf=100),
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=63, min_samples_leaf=200),
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=15, min_samples_leaf=50),
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=31, min_samples_leaf=100, cap_quantile=0.99),
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=31, min_samples_leaf=100, cap_quantile=0.95),
+    ModelConfig(learning_rate=0.05, max_iter=MAX_ITER, max_leaf_nodes=31, min_samples_leaf=100, l2_regularization=1.0),
+]

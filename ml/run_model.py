@@ -26,7 +26,7 @@ import pandas as pd
 from aiaxon_ml.baselines import BASELINES, add_baselines
 from aiaxon_ml.evaluate import movers, score, wape
 from aiaxon_ml.features import FEATURES
-from aiaxon_ml.model import ModelConfig, fit, predict, predict_by_stage
+from aiaxon_ml.model import CANDIDATES, ITER_GRID, MAX_ABS_BIAS, ModelConfig, fit, predict, predict_by_stage
 from aiaxon_ml.split import load_features, time_split
 
 ROOT = Path(__file__).parent
@@ -36,16 +36,6 @@ OUT = ROOT / "data/processed" / SUBDIR
 FIGURES = ROOT / "reports/figures" / SUBDIR
 SELECTION = OUT / "model_selection.json"
 
-CANDIDATES = [
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=31, min_samples_leaf=100),
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=63, min_samples_leaf=200),
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=15, min_samples_leaf=50),
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=31, min_samples_leaf=100, cap_quantile=0.99),
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=31, min_samples_leaf=100, cap_quantile=0.95),
-    ModelConfig(learning_rate=0.05, max_iter=600, max_leaf_nodes=31, min_samples_leaf=100, l2_regularization=1.0),
-]
-ITER_GRID = (50, 100, 150, 200, 300, 400, 500, 600)
-MAX_ABS_BIAS = 0.05
 MODELS = ("model", "model_unbiased")
 
 

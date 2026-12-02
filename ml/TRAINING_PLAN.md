@@ -27,6 +27,8 @@ with stock, don't advertise items about to sell out, clearance ads for slow move
 | 6 | Baselines + WAPE → `baselines_valid.json` (`aiaxon_ml/baselines.py`, `evaluate.py`, `run_baselines.py`) | Claude | Done on validation (2026-12-01) |
 | 7 | HistGradientBoostingRegressor + WAPE vs baselines → `model_selection.json`, `model_test.json`, `reports/figures/` (`aiaxon_ml/model.py`, `run_model.py`) | Claude | Done (2026-12-01); **test used once** |
 | 8 | Repeat on REES46 jewelry store data → `data/processed/jewelry/`, `reports/figures/jewelry/` (`aiaxon_ml/jewelry.py`, `run_jewelry.py`, `run_model.py --dataset jewelry`) | Claude | Done (2026-12-01); **test used once** |
+| 9 | Rolling-origin backtest, 8 × 28 trading days before validation → `backtest.json`, `backtest_forecasts.csv.gz`, `reports/figures[/jewelry]/backtest_wape.png` (`aiaxon_ml/backtest.py`, `run_backtest.py [--dataset jewelry]`) | Claude | Done (2026-12-02); validation and test **not** touched |
+| 10 | Choose the model on the backtest: lowest pooled 28-day WAPE with \|bias\| ≤ 5 % → `backtest_selection.json`; checked once on validation → `backtest_confirm.json` (`run_backtest.py --select`, `--confirm`) | Claude | Done (2026-12-02); validation used once for the confirm |
 
 Working mode (from `docs/intent.md` §14, decided 2026-12-02): **Claude writes all the ML** (data, features,
 models, evaluation) with a short explanation per file; the team reviews it in pull requests and must be able
@@ -227,6 +229,107 @@ Test = 2021-11-03 → 2021-11-30: units tripled vs validation (1,378 vs 432). Fi
 - **Reference point for both stores:** forecasting 0 every day gives WAPE = 100 % and bias = −100 %.
   On Online Retail II the model (86.2 %) is better than that; on the jewelry test it is not.
 
+## Step 9 — rolling-origin backtest (verified 2026-12-02)
+
+**Why.** Steps 6–8 scored each method on one validation and one test window: one month decides the
+winner, and the test window is now spent. The backtest stands at 8 past dates, forecasts the next 28
+trading days from what was known then, and compares with what sold. **From now on this is the judge
+for any model change**; validation and test are not re-scored.
+
+**How (same rules as steps 4–7, per fold).** 8 back-to-back windows of 28 trading days, all before
+the validation window. Train = every row before the window. Features are rebuilt per fold with that
+fold's train end, so `product_mean_units` and `price_ratio` never see the window (reusing the step-4
+table would leak: its statistics run to 2011-10-05). The step-4 leakage test runs at every fold's
+origin and passed for all 16 folds. Products launched inside a window (no history) are dropped from it
+and counted: at most 48 products / 28,562 units in one Online Retail fold, none in jewelry. Every fold
+has ≥ 365 days of history. The two model configs come from step 7 and are **not re-tuned**.
+**Caveat:** they were chosen on the validation window, which is after every fold; this is mildly
+optimistic for the model. The claim is "one fixed configuration, scored on 8 earlier windows".
+
+**Pooled over 8 folds** (WAPE = all errors ÷ all units over the 8 windows; 28-day total per product
+per fold):
+
+| Method | Online Retail II daily / 28-day / bias | Jewelry daily / 28-day / bias |
+|---|---|---|
+| seasonal naive | 146.7 % / 57.8 % / +2.5 % | 151.4 % / 52.7 % / −1.1 % |
+| mean 28 | 126.6 % / 62.1 % / +8.9 % | 139.5 % / 53.4 % / −4.8 % |
+| HGB best WAPE | **110.0 %** / **49.7 %** / −12.7 % | **125.8 %** / 52.1 % / −35.8 % |
+| HGB unbiased | 119.7 % / 53.0 % / +5.2 % | 133.3 % / **43.9 %** / −16.5 % |
+
+**Folds won** (model better than the baseline in that window, out of 8):
+
+| | OR daily | OR 28-day | Jewelry daily | Jewelry 28-day |
+|---|---|---|---|---|
+| HGB best WAPE vs seasonal naive | 8 | 8 | 8 | 4 |
+| HGB best WAPE vs mean 28 | 8 | 7 | 7 | 5 |
+| HGB unbiased vs seasonal naive | 8 | 7 | 8 | 7 |
+| HGB unbiased vs mean 28 | 4 | 7 | 6 | 8 |
+
+Online Retail per fold: fold 1 (2011-01-10, right after the Christmas break) is the worst window for
+every method, because both baselines look back into the December peak (mean 28: 140 % on the 28-day
+total, model 68 %). Excluding it, the model still wins every fold on daily WAPE against both baselines.
+Jewelry has only ~460–830 units per fold across 55 products, so its per-fold numbers are noisy.
+Figures: `reports/figures/backtest_wape.png`, `reports/figures/jewelry/backtest_wape.png`.
+
+**What this means (write it this way in the report):**
+- Over 8 windows the model beats both simple methods clearly and consistently, which the single test
+  window (step 7) could not show. On Online Retail II: 28-day total WAPE 49.7 % vs 57.8 % (seasonal
+  naive) and 62.1 % (mean 28), better in 8 of 8 and 7 of 8 windows.
+- The single test window was the pre-Christmas peak, where every method under-forecasts. The backtest
+  covers January–October; it does **not** contain a peak month, so it says nothing new about peaks.
+- **On both stores the "best WAPE" pick forecasts low** (−12.7 % and −35.8 %). On the 28-day total,
+  the number reorder decisions use, the unbiased pick is as good or better on jewelry (43.9 % vs
+  52.1 %) and close on Online Retail (53.0 % vs 49.7 %). Choosing a model on daily WAPE alone rewards
+  forecasting low, which in the product means stock-outs.
+
+## Step 10 — choose the model on 28-day WAPE (verified 2026-12-02)
+
+**Decision (team, 2026-12-02):** the model is chosen on the **28-day-total WAPE**, not daily WAPE.
+Reorder quantity and stock-out date use the sum over the horizon. Daily WAPE rewards forecasting low
+(step 9: the daily-WAPE pick was 13–36 % low on both stores), and a low forecast means stock-outs.
+
+**Rule:** lowest 28-day WAPE pooled over the 8 backtest folds, among candidates with pooled
+|bias| ≤ 5 %; if none qualifies, the smallest |bias|. Same 48 candidates as step 7 (now in
+`aiaxon_ml/model.py`: `CANDIDATES`, `ITER_GRID`, `MAX_ABS_BIAS`). Chosen on the **folds**, not on
+validation, so one month does not decide. Then scored **once** on the validation window, which was
+not used to choose it. `run_model.py --select` (step 7) is unchanged and stays as the record of step 7.
+
+**Chosen:**
+- Online Retail II: 600 trees, 31 leaves, min 100/leaf, target capped at the product's 99th
+  percentile. 4 of 48 candidates met the bias rule.
+- Jewelry: 150 trees, 15 leaves, min 50/leaf, no cap. **No candidate met the bias rule** (every one
+  forecasts ≥ 9.5 % low over the folds), so the smallest |bias| was taken. Likely cause: demand grew
+  about 10× in 3 years, and a model trained on the past keeps lagging a growing store.
+
+**Backtest (8 folds, pooled; the folds were used to choose, so these are selection scores):**
+
+| | OR daily / 28-day / bias | Folds won on 28-day vs SN / mean 28 | Jewelry daily / 28-day / bias | Folds won on 28-day vs SN / mean 28 |
+|---|---|---|---|---|
+| seasonal naive | 146.7 % / 57.8 % / +2.5 % | | 151.4 % / 52.7 % / −1.1 % | |
+| mean 28 | 126.6 % / 62.1 % / +8.9 % | | 139.5 % / 53.4 % / −4.8 % | |
+| **chosen** | 119.0 % / **52.2 %** / +3.7 % | 7 / 7 | 136.8 % / **45.3 %** / −9.5 % | 7 / 7 |
+| step-7 best daily WAPE (for reference) | 110.0 % / 49.7 % / −12.7 % | | 125.8 % / 52.1 % / −35.8 % | |
+
+**Confirm on validation (run once; the step-7 configs were chosen on this window, so their numbers
+here are optimistic):**
+
+| | OR daily / 28-day / bias | Jewelry daily / 28-day / bias |
+|---|---|---|
+| seasonal naive | 135.3 % / **50.9 %** / −3.6 % | 172.7 % / 67.1 % / +23.2 % |
+| mean 28 | 104.2 % / 51.2 % / −17.0 % | 184.8 % / 81.0 % / +58.9 % |
+| **chosen** | 111.2 % / 53.5 % / **+1.7 %** | 161.7 % / **53.7 %** / +13.6 % |
+
+**What this means (write it this way in the report):**
+- Over 8 windows the chosen model beats both simple methods on the 28-day total in 7 of 8 windows on
+  both stores, while staying close to unbiased on Online Retail (+3.7 %).
+- On the one confirmation window it does **not** beat the baselines on Online Retail's 28-day total
+  (53.5 % vs 50.9 % / 51.2 %), but it is the only method there that is not forecasting low (+1.7 %
+  vs −3.6 % / −17.0 %). On jewelry it beats both clearly (53.7 % vs 67.1 % / 81.0 %; only 432 units).
+- The price of being unbiased: on Online Retail the pooled 28-day WAPE is 52.2 % instead of 49.7 %
+  for the low-forecasting pick. We accept this on purpose: a forecast 13 % low means stock-outs.
+- On a fast-growing store (jewelry) no configuration of this model is unbiased; it needs a trend
+  feature or a bias correction (next steps).
+
 ## Overall conclusion of steps 1–8 (for the report)
 
 1. The pipeline is leakage-tested and reproducible on two very different stores with the same code.
@@ -236,7 +339,7 @@ Test = 2021-11-03 → 2021-11-30: units tripled vs validation (1,378 vs 432). Fi
    Black-Friday test month.
 4. All methods under-forecast peaks. For stock decisions, under-forecasting means stock-outs, so bias
    must be reported next to WAPE, and a model must not be chosen on WAPE alone.
-5. Next methodological steps (not done): rolling-origin backtest over several windows; weekly targets;
+5. Next methodological steps: ~~rolling-origin backtest over several windows~~ (done, step 9); weekly targets;
    promotions/peak features; prediction intervals (e.g. quantile loss) so the product can show a range.
 
 ## Steps 5–7 — guidance for the team
