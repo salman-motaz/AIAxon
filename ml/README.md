@@ -10,7 +10,8 @@ method; in production each store's model trains on that store's own data.
 | 3 | Daily table: one row per product per trading day | `aiaxon_ml/daily.py`, `run_daily.py` |
 | 4 | Features (direct 28-trading-day horizon, leakage-tested) | `aiaxon_ml/features.py`, `run_features.py` |
 | 5 | Time split (train / valid / test by trading day) | `aiaxon_ml/split.py`, `run_split.py` |
-| 6–7 | Seasonal Naive baseline, HistGradientBoosting, WAPE | written by the team |
+| 6 | Baselines (seasonal naive, mean 28) + WAPE/bias | `aiaxon_ml/baselines.py`, `aiaxon_ml/evaluate.py`, `run_baselines.py` |
+| 7 | HistGradientBoosting vs baselines | next |
 
 **Full plan and current state: `TRAINING_PLAN.md`.**
 
