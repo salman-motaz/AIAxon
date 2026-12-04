@@ -74,3 +74,24 @@ def daily_table(
         "share_units_kept": round(float(daily["units"].sum() / sales["quantity"].sum()), 4),
     }
     return daily, report
+
+
+def check_daily(sales: pd.DataFrame, daily: pd.DataFrame, min_selling_days: int) -> None:
+    """Fail loudly if the daily table breaks a rule above (run before saving it)."""
+    calendar = trading_calendar(sales)
+    kept = sales[sales["stock_code"].isin(daily["stock_code"].unique())]
+    assert set(daily["date"]) <= set(calendar), "a row falls on a closed day"
+    assert not daily.duplicated(["stock_code", "date"]).any(), "duplicate product/day rows"
+    assert daily["units"].sum() == kept["quantity"].sum(), "units lost or invented"
+    assert daily["price"].notna().all(), "missing price"
+    assert (daily["units"] >= 0).all()
+    span = daily.groupby("stock_code")["date"].agg(["min", "max", "size"])
+    sold = daily[daily["units"] > 0].groupby("stock_code")["date"].agg(["min", "max", "size"])
+    assert (span["min"] == sold["min"]).all() and (span["max"] == sold["max"]).all(), (
+        "zeros outside first/last sale"
+    )
+    assert (sold["size"] >= min_selling_days).all()
+    # One row per trading day inside each product's life (no gaps).
+    pos = pd.Series(range(len(calendar)), index=calendar)
+    expected = span["max"].map(pos) - span["min"].map(pos) + 1
+    assert (expected == span["size"]).all(), "missing trading days inside a product's life"

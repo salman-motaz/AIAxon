@@ -1,16 +1,19 @@
 """Run step 7 in two separate phases, so the test window is used exactly once.
 
-  python run_model.py --select
+  python run_model.py --select [--dataset jewelry]
       Train on TRAIN, score every candidate on VALIDATION and fix two picks: the best by
       daily WAPE, and the best by daily WAPE with |bias| <= 5 %. Writes
       data/processed/model_selection.json.
       Run this as often as you like.
 
-  python run_model.py --test
+  python run_model.py --test [--dataset jewelry]
       Reads the chosen config, refits it on TRAIN + VALIDATION, scores the model AND the
       baselines on TEST, writes data/processed/model_test.json and figures in ml/reports/.
       Run this ONCE, after selection is final. Re-running it after changing the model
       because of the test score turns the test set into a second validation set.
+
+  --dataset jewelry  works on data/processed/jewelry/ and reports/figures/jewelry/ (step 8);
+                     the default is Online Retail II in data/processed/ and reports/figures/.
 """
 import json
 import sys
@@ -27,8 +30,10 @@ from aiaxon_ml.model import ModelConfig, fit, predict, predict_by_stage
 from aiaxon_ml.split import load_features, time_split
 
 ROOT = Path(__file__).parent
-OUT = ROOT / "data/processed"
-FIGURES = ROOT / "reports/figures"
+DATASET = sys.argv[sys.argv.index("--dataset") + 1] if "--dataset" in sys.argv else "online_retail"
+SUBDIR = "" if DATASET == "online_retail" else DATASET
+OUT = ROOT / "data/processed" / SUBDIR
+FIGURES = ROOT / "reports/figures" / SUBDIR
 SELECTION = OUT / "model_selection.json"
 
 CANDIDATES = [
@@ -54,6 +59,12 @@ def _config_from_row(row: pd.Series) -> ModelConfig:
         l2_regularization=float(row["l2_regularization"]),
         cap_quantile=None if pd.isna(cap) else float(cap),
     )
+
+
+def _unbiased_pick(table: pd.DataFrame) -> pd.Series:
+    """Best daily WAPE with |bias| <= MAX_ABS_BIAS; if none qualifies, the smallest |bias|."""
+    ok = table[table["bias"].abs() <= MAX_ABS_BIAS]
+    return ok.iloc[0] if len(ok) else table.loc[table["bias"].abs().idxmin()]
 
 
 def select() -> None:
@@ -84,7 +95,7 @@ def select() -> None:
     #   forecast that is 20 % low means stock-outs, so we keep an honest alternative.
     picks = {
         "model": _config_from_row(table.iloc[0]),
-        "model_unbiased": _config_from_row(table[table["bias"].abs() <= MAX_ABS_BIAS].iloc[0]),
+        "model_unbiased": _config_from_row(_unbiased_pick(table)),
     }
 
     # Full scores of the picks on validation, next to the baselines.
@@ -109,6 +120,7 @@ def select() -> None:
     importance = dict(sorted(importance.items(), key=lambda kv: -kv[1]))
 
     report = {
+        "dataset": DATASET,
         "chosen": {name: c.as_dict() for name, c in picks.items()},
         "max_abs_bias_for_unbiased": MAX_ABS_BIAS,
         "valid_scores": scores,
@@ -138,6 +150,7 @@ def final_test() -> None:
     scores = {name: score(test_b, name, mover) for name in [*BASELINES, *MODELS]}
     report = {
         "chosen": {name: c.as_dict() for name, c in picks.items()},
+        "dataset": DATASET,
         "refit_on": "train + valid",
         "test_first_day": str(test["date"].min().date()),
         "test_last_day": str(test["date"].max().date()),
@@ -164,7 +177,7 @@ def final_test() -> None:
         ax.set_ylabel("units / day")
     axes.flat[0].legend(fontsize=8)
     fig.autofmt_xdate()
-    fig.suptitle("Test window (last 28 trading days): actual vs forecast")
+    fig.suptitle(f"{DATASET} — test window (last 28 trading days): actual vs forecast")
     fig.tight_layout()
     fig.savefig(FIGURES / "test_top4_products.png", dpi=130)
 
@@ -176,7 +189,7 @@ def final_test() -> None:
     ax.bar(x + 0.2, [scores[k]["all"]["wape_28d_sum"] * 100 for k in keys], 0.4, label="28-day total")
     ax.set_xticks(x, labels)
     ax.set_ylabel("WAPE (%) — lower is better")
-    ax.set_title("Test window: WAPE by method")
+    ax.set_title(f"{DATASET} — test window: WAPE by method")
     ax.legend()
     fig.tight_layout()
     fig.savefig(FIGURES / "test_wape.png", dpi=130)
