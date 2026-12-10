@@ -14,7 +14,52 @@ Team: Moataz Sharbati, Salman Nairoukh · Supervisor: Dr. Nissim Harel
 Python + FastAPI · PostgreSQL · Redis · React + TypeScript + Vite · Docker
 
 ## Getting started
-_Added in step F-0.2._
+
+### 1. Install once
+- **Docker Desktop** (or Docker Engine with Compose v2), and make sure it is running.
+- **make** — already on macOS and Linux. On Windows, work inside WSL2.
+
+You don't need Python or PostgreSQL on your laptop: everything runs inside Docker.
+
+### 2. Run
+```bash
+git clone https://github.com/salman-motaz/AIAxon.git
+cd AIAxon
+make up
+```
+The first `make up` downloads images and installs packages (a few minutes). When it prints `API is up`, open <http://localhost:8000/health>. You should see:
+```json
+{"status":"ok","database":"ok","redis":"ok"}
+```
+
+### 3. Daily commands
+| Command | What it does |
+|---|---|
+| `make up` | Start PostgreSQL, Redis and the API. Code changes in `backend/` reload the API by themselves |
+| `make down` | Stop everything (database data is kept) |
+| `make logs` | Follow the API logs |
+| `make test` | Run the backend tests. One file: `make test ARGS=tests/test_health.py` |
+| `make fmt` | Format the code and fix simple lint issues |
+| `make lint` | Check format and lint without changing anything (what CI runs) |
+
+### Port already in use?
+If `make up` fails with "port is already allocated", create a file named `.env` in the repo root (it is git-ignored) and pick free ports:
+```bash
+API_PORT=8001
+DB_PORT=5433
+REDIS_PORT=6380
+```
+Then open `http://localhost:<API_PORT>/health`.
+
+### Layout
+```
+backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
+  app/main.py       API entry point and /health
+  app/config.py     settings from environment variables
+  tests/            pytest tests (run against the real database and Redis)
+docker-compose.yml  PostgreSQL 17 + Redis 7 + API for local development
+Makefile            the commands above
+```
 
 ## Branches
 `main` — stable, updated at phase gates · `dev` — integration · `feature/<step-id>-<name>` — one per plan step

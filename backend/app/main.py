@@ -1,0 +1,51 @@
+"""AIAxon API entry point."""
+
+from typing import Annotated
+
+import psycopg
+import redis.asyncio as redis
+from fastapi import Depends, FastAPI, Response, status
+from redis.exceptions import RedisError
+
+from app.config import Settings, get_settings
+
+app = FastAPI(title="AIAxon API")
+
+
+async def database_is_up(database_url: str) -> bool:
+    try:
+        async with await psycopg.AsyncConnection.connect(database_url, connect_timeout=2) as conn:
+            await conn.execute("SELECT 1")
+        return True
+    except psycopg.Error:
+        # Don't log the error: it can include the connection string with the password.
+        return False
+
+
+async def redis_is_up(redis_url: str) -> bool:
+    client = redis.from_url(redis_url, socket_connect_timeout=2)
+    try:
+        return bool(await client.ping())
+    except RedisError:
+        return False
+    finally:
+        await client.aclose()
+
+
+@app.get("/health")
+async def health(response: Response, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """Is the API up, and can it reach the database and Redis?
+
+    200 when everything is reachable, 503 when something is not.
+    """
+    checks = {
+        "database": await database_is_up(settings.database_url),
+        "redis": await redis_is_up(settings.redis_url),
+    }
+    all_up = all(checks.values())
+    if not all_up:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return {
+        "status": "ok" if all_up else "error",
+        **{name: "ok" if up else "error" for name, up in checks.items()},
+    }
