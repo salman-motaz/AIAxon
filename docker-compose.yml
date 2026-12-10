@@ -52,5 +52,16 @@ services:
       timeout: 3s
       retries: 20
 
+  # Public HTTPS address for the local API, so Shopify can reach it (OAuth, webhooks).
+  # Off by default: starts only with `make tunnel`. Needs NGROK_* in .env (see README).
+  tunnel:
+    image: ngrok/ngrok:3
+    profiles: ["tunnel"]
+    command: ["http", "--url=${NGROK_DOMAIN:-}", "api:8000"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}  # secret: lives only in .env, never commit it
+    depends_on:
+      - api
+
 volumes:
   db-data:
