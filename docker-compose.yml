@@ -1,0 +1,56 @@
+# Local development: PostgreSQL + Redis + the backend API.
+# Start with `make up`. Ports can be changed in a `.env` file (see README).
+name: aiaxon
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      # Local development only — never reuse these values anywhere real.
+      POSTGRES_USER: aiaxon
+      POSTGRES_PASSWORD: aiaxon
+      POSTGRES_DB: aiaxon
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiaxon -d aiaxon"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./backend
+    # --reload restarts the server when a file in backend/ changes.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:
