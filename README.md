@@ -41,15 +41,25 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make test` | Run the backend tests. One file: `make test ARGS=tests/test_health.py` |
 | `make fmt` | Format the code and fix simple lint issues |
 | `make lint` | Check format and lint without changing anything (what CI runs) |
+| `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 
 ### Port already in use?
-If `make up` fails with "port is already allocated", create a file named `.env` in the repo root (it is git-ignored) and pick free ports:
+If `make up` fails with "port is already allocated", copy `.env.example` to `.env` (it is git-ignored) and pick free ports:
 ```bash
 API_PORT=8001
 DB_PORT=5433
 REDIS_PORT=6380
 ```
 Then open `http://localhost:<API_PORT>/health`.
+
+### Tunnel for Shopify (`make tunnel`)
+Shopify must reach the API over public HTTPS (app URL, OAuth redirect, webhooks). We use **ngrok**: its free plan gives each account one fixed address, so the Shopify app settings never need changing. Each of us uses his own ngrok account and address.
+
+1. Sign up at <https://ngrok.com> (free, no credit card).
+2. Copy `.env.example` to `.env` and fill in `NGROK_AUTHTOKEN` and `NGROK_DOMAIN` from the ngrok dashboard.
+3. `make up`, then `make tunnel`. Open the printed `https://…/health` address.
+
+On the free plan, ngrok shows a warning page the first time a **browser** opens the address; click "Visit Site" (remembered for 7 days). Server-to-server calls, like Shopify webhooks, don't see it.
 
 ### Layout
 ```

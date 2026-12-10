@@ -3,7 +3,7 @@
 -include .env
 API_PORT ?= 8000
 
-.PHONY: help up down logs test fmt lint
+.PHONY: help up down logs test fmt lint tunnel
 
 help: ## List the commands
 	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
@@ -12,8 +12,8 @@ up: ## Start database, Redis and API (rebuilds the API image if needed)
 	docker compose up -d --build --wait
 	@echo "API is up: http://localhost:$(API_PORT)/health"
 
-down: ## Stop everything (database data is kept)
-	docker compose down
+down: ## Stop everything, tunnel included (database data is kept)
+	docker compose --profile tunnel down
 
 logs: ## Follow the API logs
 	docker compose logs -f api
@@ -26,3 +26,8 @@ fmt: ## Format the code and fix simple lint issues
 
 lint: ## Check formatting and lint without changing files
 	docker compose run --rm --no-deps api sh -c "ruff check . && ruff format --check ."
+
+tunnel: ## Open the public HTTPS address to the API (needs NGROK_* in .env)
+	@test -n "$(NGROK_AUTHTOKEN)" -a -n "$(NGROK_DOMAIN)" || { echo "Set NGROK_AUTHTOKEN and NGROK_DOMAIN in .env first (see README)."; exit 1; }
+	docker compose --profile tunnel up -d tunnel
+	@echo "Tunnel: https://$(NGROK_DOMAIN)/health  (stop with: make down)"
