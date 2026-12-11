@@ -9,6 +9,8 @@ dependencies = [
     "pydantic-settings",
     "psycopg[binary]",
     "redis",
+    "sqlalchemy[asyncio]",
+    "alembic",
 ]
 
 [dependency-groups]

@@ -3,7 +3,7 @@
 -include .env
 API_PORT ?= 8000
 
-.PHONY: help up down logs test fmt lint tunnel
+.PHONY: help up down logs test fmt lint migrate psql tunnel
 
 help: ## List the commands
 	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
@@ -20,6 +20,12 @@ logs: ## Follow the API logs
 
 test: ## Run the backend tests (starts database and Redis if needed)
 	docker compose run --rm api pytest $(ARGS)
+
+migrate: ## Apply new database migrations (make up also does it)
+	docker compose run --rm --no-deps api alembic upgrade head
+
+psql: ## Open a SQL prompt on the dev database (as the owner)
+	docker compose exec db psql -U aiaxon aiaxon
 
 fmt: ## Format the code and fix simple lint issues
 	docker compose run --rm --no-deps api sh -c "ruff format . && ruff check --fix ."

@@ -81,7 +81,7 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 - [ ] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
 
 **Week 2**
-- [ ] **F-0.6** (S) Database base: schemas `raw` / `core` / `mart`; tables for accounts, stores, members; **Row-Level Security** per store. *Done when:* a test proves store A can't read store B's data.
+- [x] **F-0.6** (S) Database base: schemas `raw` / `core` / `mart`; tables for accounts, stores, members; **Row-Level Security** per store. *Done when:* a test proves store A can't read store B's data.
 - [ ] **F-0.7** (M) Decisions skeleton: one `decisions` table (type, numbers, confidence, status), API to list / approve / reject, a basic decisions screen. Every type later plugs into this. *Done when:* a fake decision can be approved from the screen and its status saved.
 - [ ] **F-0.8** (M) LLM interface with a fake provider + **number check** (no number in the text that isn't in the input). *Done when:* the check fails a text with an invented number, in CI.
 - [ ] **F-0.9** (both) ADRs in `docs/adr/` for: stack, store isolation, "LLM never calculates", decisions model. One page each.
