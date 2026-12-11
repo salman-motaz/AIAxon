@@ -35,10 +35,12 @@ The first `make up` downloads images and installs packages (a few minutes). When
 ### 3. Daily commands
 | Command | What it does |
 |---|---|
-| `make up` | Start PostgreSQL, Redis and the API. Code changes in `backend/` reload the API by themselves |
+| `make up` | Start PostgreSQL, Redis and the API, and apply database migrations. Code changes in `backend/` reload the API by themselves |
 | `make down` | Stop everything (database data is kept) |
 | `make logs` | Follow the API logs |
 | `make test` | Run the backend tests. One file: `make test ARGS=tests/test_health.py` |
+| `make migrate` | Apply new database migrations without restarting |
+| `make psql` | SQL prompt on the dev database, as the owner (sees every store) |
 | `make fmt` | Format the code and fix simple lint issues |
 | `make lint` | Check format and lint without changing anything (what CI runs) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
@@ -51,6 +53,13 @@ DB_PORT=5433
 REDIS_PORT=6380
 ```
 Then open `http://localhost:<API_PORT>/health`.
+
+### Database
+- **Schemas:** `raw` = platform data exactly as received · `core` = cleaned data the system works with · `mart` = computed results (forecasts, profit…).
+- **Migrations:** every database change is a file in `backend/migrations/versions/` (Alembic). New file: `docker compose run --rm api alembic revision -m "what it does"`, write the SQL, then `make migrate`.
+- **Store isolation (Row-Level Security):** PostgreSQL itself filters every table with store data by the store the current transaction is set to. The API connects as `aiaxon_app`, which cannot switch this off. In code, read or write store data only inside `store_session(store_id)` from `app/db.py`.
+- **Every new table with a `store_id` column needs RLS + a policy** (copy the pattern in `0001_database_base.py`). `tests/test_store_isolation.py` fails if one is missing.
+- Tests run on a separate database, `aiaxon_test`, rebuilt from the migrations on every `make test`. Your dev data is never touched.
 
 ### Tunnel for Shopify (`make tunnel`)
 Shopify must reach the API over public HTTPS (app URL, OAuth redirect, webhooks). We use **ngrok**: its free plan gives each account one fixed address, so the Shopify app settings never need changing. Each of us uses his own ngrok account and address.
@@ -66,6 +75,8 @@ On the free plan, ngrok shows a warning page the first time a **browser** opens 
 backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/main.py       API entry point and /health
   app/config.py     settings from environment variables
+  app/db.py         store_session / account_session: the only way to reach store data
+  migrations/       Alembic database migrations
   tests/            pytest tests (run against the real database and Redis)
 docker-compose.yml  PostgreSQL 17 + Redis 7 + API for local development
 Makefile            the commands above

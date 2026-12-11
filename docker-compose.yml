@@ -32,11 +32,16 @@ services:
 
   api:
     build: ./backend
+    # Apply database migrations, then start the server.
     # --reload restarts the server when a file in backend/ changes.
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     environment:
-      DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon
+      # The API's own role (aiaxon_app): not the owner, Row-Level Security applies.
+      DATABASE_URL: postgresql://aiaxon_app:aiaxon_app@db:5432/aiaxon
       REDIS_URL: redis://redis:6379/0
+      # Development only — for migrations and tests, never read by the app code:
+      ADMIN_DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon  # owner role
+      APP_DB_PASSWORD: aiaxon_app  # used once, when the first migration creates aiaxon_app
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
