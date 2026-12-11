@@ -78,6 +78,7 @@ One-time setup (whoever runs it; data is shared, so one run is enough):
 1. Shopify **Dev Dashboard** → create an app named `AIAxon Dev Tools`.
 2. In its version, select the scopes `write_products`, `write_inventory`, `read_locations`, `write_orders`, and release it.
 3. Install the app on `aiaxon-dev`.
+   Then app **Settings → Protected customer data access**: select **Level 1: Customer data** only (orders count as customer data) and **Save**. Never select Level 2 (name, email, phone, address): we keep no customer personal data. Immediate on dev stores; public apps need Shopify review.
 4. App **Settings** → copy Client ID and Client secret into `.env` as `DEV_STORE_CLIENT_ID` / `DEV_STORE_CLIENT_SECRET` (see `.env.example`). Secret: never commit or share it.
 
 Then:
