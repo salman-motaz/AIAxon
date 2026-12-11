@@ -5,12 +5,19 @@ in memory only, never printed or logged.
 """
 
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 API_VERSION = "2026-10"
+
+# What to do for the token errors we have met.
+HINTS = {
+    "application_cannot_be_found": "Check DEV_STORE_CLIENT_ID / _SECRET in .env (and save it).",
+    "app_not_installed": "Install the app on the store from the Shopify Dev Dashboard.",
+}
 
 
 class ShopifyError(RuntimeError):
@@ -42,8 +49,11 @@ class ShopifyAdmin:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return json.load(response)["access_token"]
         except urllib.error.HTTPError as error:
-            detail = error.read().decode(errors="replace")[:300]
-            raise ShopifyError(f"could not get an access token ({error.code}): {detail}") from None
+            page = error.read().decode(errors="replace")
+            title = re.search(r"<title>(.*?)</title>", page, re.S)  # Shopify answers with HTML
+            detail = title.group(1).strip() if title else page[:300]
+            hint = HINTS.get(detail.rsplit(" ", 1)[-1], "")
+            raise ShopifyError(f"could not get an access token: {detail}. {hint}") from None
 
     def graphql(self, query: str, variables: dict | None = None) -> dict:
         if self._token is None:

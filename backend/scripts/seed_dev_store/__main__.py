@@ -13,6 +13,7 @@ import os
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 
 from scripts.seed_dev_store.catalog import PRODUCTS
 from scripts.seed_dev_store.orders import HISTORY_END, STORE_TZ, plan_orders
@@ -20,18 +21,18 @@ from scripts.seed_dev_store.shopify_admin import ShopifyAdmin, ShopifyError
 from scripts.seed_dev_store.shopify_inputs import order_input, product_input
 
 DEFAULT_ORDERS = 250
+# Orders created from this laptop, one tag per line (git-ignored). Shopify's search
+# lags behind new orders, so a run resumed right away also needs this list.
+DONE_FILE = Path(__file__).resolve().parents[2] / ".seed_dev_store_done.txt"
 SECONDS_PER_ORDER = 12.5  # development stores accept at most 5 new orders per minute
 
 SHOP_QUERY = """
 { shop { name myshopifyDomain currencyCode plan { partnerDevelopment } }
   locations(first: 5) { nodes { id name isActive } } }
 """
-SEED_PRODUCTS_QUERY = """
-query($after: String) {
-  products(first: 100, after: $after, query: "tag:aiaxon-seed") {
-    nodes { handle variants(first: 1) { nodes { id } } }
-    pageInfo { hasNextPage endCursor }
-  }
+PRODUCT_BY_HANDLE = """
+query($handle: String!) {
+  productByIdentifier(identifier: {handle: $handle}) { variants(first: 1) { nodes { id } } }
 }
 """
 SEED_ORDERS_QUERY = """
@@ -101,12 +102,12 @@ def check_dev_store(admin: ShopifyAdmin) -> str:
 
 
 def seed_products(admin: ShopifyAdmin, location_id: str) -> dict[str, str]:
-    existing = {
-        node["handle"]: node["variants"]["nodes"][0]["id"]
-        for node in all_nodes(admin, SEED_PRODUCTS_QUERY, "products")
-    }
+    existing = {}
     for product in PRODUCTS:
-        if product.handle in existing:
+        # Looked up by handle, not by search: search lags behind new products.
+        found = admin.graphql(PRODUCT_BY_HANDLE, {"handle": product.handle})
+        if found["productByIdentifier"]:
+            existing[product.handle] = found["productByIdentifier"]["variants"]["nodes"][0]["id"]
             continue
         result = admin.graphql(PRODUCT_SET, {"input": product_input(product, location_id)})
         payload = result["productSet"]
@@ -118,14 +119,18 @@ def seed_products(admin: ShopifyAdmin, location_id: str) -> dict[str, str]:
     return existing
 
 
-def seed_orders(admin: ShopifyAdmin, orders, variant_ids: dict[str, str]) -> None:
+def seed_orders(
+    admin: ShopifyAdmin, orders, variant_ids: dict[str, str], limit: int | None
+) -> None:
     done = {
         tag
         for node in all_nodes(admin, SEED_ORDERS_QUERY, "orders")
         for tag in node["tags"]
         if tag.startswith("seed-order-")
     }
-    todo = [order for order in orders if order.tag not in done]
+    if DONE_FILE.exists():
+        done |= set(DONE_FILE.read_text().split())
+    todo = [order for order in orders if order.tag not in done][:limit]
     minutes = len(todo) * SECONDS_PER_ORDER / 60
     print(f"Orders: {len(done)} already there, {len(todo)} to create (about {minutes:.0f} min)")
     # Stock in the catalog is the stock *now*, so orders must not change it.
@@ -146,6 +151,8 @@ def seed_orders(admin: ShopifyAdmin, orders, variant_ids: dict[str, str]) -> Non
                 time.sleep(60)  # the per-minute limit: wait a full minute and retry
                 continue
             raise ShopifyError(f"{order.tag}: {errors}")
+        with DONE_FILE.open("a") as done_file:
+            done_file.write(order.tag + "\n")
         day = order.processed_at.astimezone(STORE_TZ).date()
         print(f"  {i}/{len(todo)} {result['order']['name']} ({order.tag}, {day})", flush=True)
         time.sleep(SECONDS_PER_ORDER)
@@ -156,6 +163,7 @@ def main() -> None:
     parser.add_argument("--orders", type=int, default=DEFAULT_ORDERS)
     parser.add_argument("--dry-run", action="store_true", help="show the plan, touch nothing")
     parser.add_argument("--products-only", action="store_true")
+    parser.add_argument("--limit", type=int, help="create at most this many orders now")
     args = parser.parse_args()
 
     orders = plan_orders(PRODUCTS, args.orders, end=HISTORY_END)
@@ -163,18 +171,16 @@ def main() -> None:
     if args.dry_run:
         return
 
-    try:
-        shop = os.environ["DEV_STORE"]
-        admin = ShopifyAdmin(
-            shop, os.environ["DEV_STORE_CLIENT_ID"], os.environ["DEV_STORE_CLIENT_SECRET"]
-        )
-    except KeyError as missing:
-        sys.exit(f"Set {missing} in .env (see README, 'Test data in the dev store').")
+    names = ("DEV_STORE", "DEV_STORE_CLIENT_ID", "DEV_STORE_CLIENT_SECRET")
+    missing = [name for name in names if not os.environ.get(name)]
+    if missing:
+        sys.exit(f"Empty in .env: {', '.join(missing)} (see README, 'Test data in the dev store').")
+    admin = ShopifyAdmin(*(os.environ[name] for name in names))
 
     location_id = check_dev_store(admin)
     variant_ids = seed_products(admin, location_id)
     if not args.products_only:
-        seed_orders(admin, orders, variant_ids)
+        seed_orders(admin, orders, variant_ids, args.limit)
     print("Done.")
 
 
