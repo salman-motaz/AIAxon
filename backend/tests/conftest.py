@@ -61,4 +61,4 @@ def two_stores(test_db):
         )
     yield data
     with psycopg.connect(test_db.admin) as conn:
-        conn.execute("TRUNCATE core.store_members, core.stores, core.accounts")
+        conn.execute("TRUNCATE core.stores, core.accounts CASCADE")  # and every table under them

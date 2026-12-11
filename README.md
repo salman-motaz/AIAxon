@@ -71,6 +71,18 @@ Shopify must reach the API over public HTTPS (app URL, OAuth redirect, webhooks)
 
 On the free plan, ngrok shows a warning page the first time a **browser** opens the address; click "Visit Site" (remembered for 7 days). Server-to-server calls, like Shopify webhooks, don't see it.
 
+### Connecting a store (`/stores/connect/shopify`)
+The owner is sent to Shopify to approve access and comes back to `/stores/callback/shopify`; the store, the owner's membership and the **encrypted** access tokens are saved. Code: `backend/app/platforms/` (store-platform interface + Shopify adapter) and `backend/app/stores/`.
+
+One-time setup:
+1. `make key` — creates `TOKEN_ENCRYPTION_KEY` in `.env` (encrypts store tokens; never printed, never commit it).
+2. `.env`: `PUBLIC_BASE_URL=https://<your ngrok domain>` (Shopify must reach the API over HTTPS).
+3. Shopify **Dev Dashboard** → app **`AIAxon`** (not "Dev Tools"): App URL = your `PUBLIC_BASE_URL`, **Embed app in Shopify admin: off**, Allowed redirection URL = `<PUBLIC_BASE_URL>/stores/callback/shopify`, scopes `read_products,read_inventory,read_locations,read_orders`, protected customer data **Level 1 only**. Release.
+4. Copy its Client ID / secret into `.env` as `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`, then `make up` and `make tunnel`.
+5. Open `<PUBLIC_BASE_URL>/stores/connect/shopify?store=aiaxon-dev` in the browser and approve.
+
+Login does not exist yet (M-1.1): in development every request acts as one fake account (`app/auth.py`); with `APP_ENV=production` it refuses. Shopify access tokens expire after 1 hour; `access_token_for()` renews them with the refresh token (90 days).
+
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.
 

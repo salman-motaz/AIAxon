@@ -11,12 +11,13 @@ dependencies = [
     "redis",
     "sqlalchemy[asyncio]",
     "alembic",
+    "cryptography",
+    "httpx2",
 ]
 
 [dependency-groups]
 dev = [
     "pytest",
-    "httpx2",
     "ruff",
 ]
 

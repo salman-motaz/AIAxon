@@ -5,7 +5,7 @@ API_PORT ?= 8000
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs test fmt lint migrate psql tunnel seed-store
+.PHONY: help up down logs test fmt lint migrate psql tunnel seed-store key
 
 help: ## List the commands
 	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
@@ -37,6 +37,13 @@ lint: ## Check formatting and lint without changing files
 
 seed-store: ## Fill the Shopify dev store with test data (see README). ARGS=--dry-run to preview
 	docker compose run --rm --no-deps -e DEV_STORE -e DEV_STORE_CLIENT_ID -e DEV_STORE_CLIENT_SECRET api python -m scripts.seed_dev_store $(ARGS)
+
+key: ## Create TOKEN_ENCRYPTION_KEY in .env if it is missing (never printed)
+	@touch .env
+	@if grep -q '^TOKEN_ENCRYPTION_KEY=.' .env; then echo "TOKEN_ENCRYPTION_KEY already set."; else \
+		KEY=$$(docker compose run --rm --no-deps -T api python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' 2>/dev/null) && \
+		grep -v '^TOKEN_ENCRYPTION_KEY=' .env > .env.new; echo "TOKEN_ENCRYPTION_KEY=$$KEY" >> .env.new && mv .env.new .env && \
+		echo "TOKEN_ENCRYPTION_KEY written to .env"; fi
 
 tunnel: ## Open the public HTTPS address to the API (needs NGROK_* in .env)
 	@test -n "$(NGROK_AUTHTOKEN)" -a -n "$(NGROK_DOMAIN)" || { echo "Set NGROK_AUTHTOKEN and NGROK_DOMAIN in .env first (see README)."; exit 1; }

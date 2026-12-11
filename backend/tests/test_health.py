@@ -14,11 +14,8 @@ UNREACHABLE_REDIS = "redis://localhost:1/0"
 
 
 def use_settings(**overrides: str) -> None:
-    real = get_settings()
-    app.dependency_overrides[get_settings] = lambda: Settings(
-        database_url=overrides.get("database_url", real.database_url),
-        redis_url=overrides.get("redis_url", real.redis_url),
-    )
+    changed: Settings = get_settings().model_copy(update=overrides)
+    app.dependency_overrides[get_settings] = lambda: changed
 
 
 def teardown_function() -> None:

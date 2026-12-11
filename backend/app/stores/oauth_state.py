@@ -1,0 +1,29 @@
+"""The OAuth `state`: a random one-time value that ties the platform's redirect
+back to the owner who started the connection (protects against CSRF).
+
+Kept in Redis for 10 minutes and deleted on first use, so it can't be replayed.
+"""
+
+import json
+import secrets
+from uuid import UUID
+
+import redis.asyncio as redis
+
+TTL_SECONDS = 600
+PREFIX = "oauth_state:"
+
+
+async def create_state(client: redis.Redis, platform: str, account_id: UUID, store_id: str) -> str:
+    state = secrets.token_urlsafe(32)
+    value = json.dumps({"platform": platform, "account_id": str(account_id), "store_id": store_id})
+    await client.set(PREFIX + state, value, ex=TTL_SECONDS)
+    return state
+
+
+async def take_state(client: redis.Redis, state: str) -> dict | None:
+    """Return what was saved for this state and delete it, or None if unknown / used / expired."""
+    if not state:
+        return None
+    value = await client.getdel(PREFIX + state)
+    return json.loads(value) if value else None
