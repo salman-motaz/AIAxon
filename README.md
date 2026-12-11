@@ -43,6 +43,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make psql` | SQL prompt on the dev database, as the owner (sees every store) |
 | `make fmt` | Format the code and fix simple lint issues |
 | `make lint` | Check format and lint without changing anything (what CI runs) |
+| `make seed-store` | Fill the Shopify dev store with test data (see below) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 
 ### Port already in use?
@@ -69,6 +70,24 @@ Shopify must reach the API over public HTTPS (app URL, OAuth redirect, webhooks)
 3. `make up`, then `make tunnel`. Open the printed `https://…/health` address.
 
 On the free plan, ngrok shows a warning page the first time a **browser** opens the address; click "Visit Site" (remembered for 7 days). Server-to-server calls, like Shopify webhooks, don't see it.
+
+### Test data in the dev store (`make seed-store`)
+Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.
+
+One-time setup (whoever runs it; data is shared, so one run is enough):
+1. Shopify **Dev Dashboard** → create an app named `AIAxon Dev Tools`.
+2. In its version, select the scopes `write_products`, `write_inventory`, `read_locations`, `write_orders`, and release it.
+3. Install the app on `aiaxon-dev`.
+   Then app **Settings → Protected customer data access**: select **Level 1: Customer data** only (orders count as customer data) and **Save**. Never select Level 2 (name, email, phone, address): we keep no customer personal data. Immediate on dev stores; public apps need Shopify review.
+4. App **Settings** → copy Client ID and Client secret into `.env` as `DEV_STORE_CLIENT_ID` / `DEV_STORE_CLIENT_SECRET` (see `.env.example`). Secret: never commit or share it.
+
+Then:
+```bash
+make seed-store ARGS=--dry-run          # show what would be created, touch nothing
+make seed-store ARGS=--products-only    # products only (1 minute)
+make seed-store                         # products + orders: about 1 hour (5 orders / minute limit)
+```
+Safe to run again: it skips what already exists, so a stopped run continues. It refuses any store that is not a development store, sends no customer data, and does not change stock when creating orders.
 
 ### Layout
 ```

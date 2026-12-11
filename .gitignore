@@ -37,3 +37,6 @@ data/
 *.parquet
 *.pkl
 *.joblib
+
+# Seed script progress (local)
+.seed_dev_store_done.txt

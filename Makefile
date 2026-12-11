@@ -2,8 +2,10 @@
 
 -include .env
 API_PORT ?= 8000
+# Passed to the seed script by name only, so secrets never appear in a command line.
+export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs test fmt lint migrate psql tunnel
+.PHONY: help up down logs test fmt lint migrate psql tunnel seed-store
 
 help: ## List the commands
 	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
@@ -32,6 +34,9 @@ fmt: ## Format the code and fix simple lint issues
 
 lint: ## Check formatting and lint without changing files
 	docker compose run --rm --no-deps api sh -c "ruff check . && ruff format --check ."
+
+seed-store: ## Fill the Shopify dev store with test data (see README). ARGS=--dry-run to preview
+	docker compose run --rm --no-deps -e DEV_STORE -e DEV_STORE_CLIENT_ID -e DEV_STORE_CLIENT_SECRET api python -m scripts.seed_dev_store $(ARGS)
 
 tunnel: ## Open the public HTTPS address to the API (needs NGROK_* in .env)
 	@test -n "$(NGROK_AUTHTOKEN)" -a -n "$(NGROK_DOMAIN)" || { echo "Set NGROK_AUTHTOKEN and NGROK_DOMAIN in .env first (see README)."; exit 1; }
