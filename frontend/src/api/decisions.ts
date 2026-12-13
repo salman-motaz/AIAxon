@@ -1,0 +1,74 @@
+// Calls to the backend API. The browser uses "/api/..." and Vite forwards it (see vite.config.ts).
+
+export type DecisionType = 'reorder' | 'profit' | 'dead_stock' | 'promote'
+export type Unit = 'ILS' | 'units' | 'days' | 'percent'
+
+export type DecisionNumber = {
+  name: string
+  value: string // decimal string such as "14.15"; never a float
+  unit: Unit
+}
+
+export type Decision = {
+  id: string
+  type: DecisionType
+  numbers: DecisionNumber[] // in reading order
+  explanation: string | null
+  confidence: 'low' | 'medium' | 'high'
+  status: 'pending' | 'approved' | 'rejected'
+  created_at: string
+  decided_at: string | null
+}
+
+export type Store = {
+  id: string
+  platform: string
+  platform_store_id: string
+  name: string
+  created_at: string
+}
+
+// An error that carries the API's "detail" code (e.g. "decision_already_decided").
+export class ApiError extends Error {
+  code: string
+  constructor(code: string) {
+    super(code)
+    this.code = code
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch {
+    throw new ApiError('network')
+  }
+  if (!response.ok) {
+    let code = 'unknown'
+    try {
+      const body = await response.json()
+      if (typeof body.detail === 'string') code = body.detail
+    } catch {
+      // The body was not JSON; keep "unknown".
+    }
+    throw new ApiError(code)
+  }
+  return (await response.json()) as T
+}
+
+export function listStores(): Promise<Store[]> {
+  return request<Store[]>('/api/stores')
+}
+
+export function listDecisions(storeId: string): Promise<Decision[]> {
+  return request<Decision[]>(`/api/stores/${storeId}/decisions`)
+}
+
+export function approveDecision(storeId: string, id: string): Promise<Decision> {
+  return request<Decision>(`/api/stores/${storeId}/decisions/${id}/approve`, { method: 'POST' })
+}
+
+export function rejectDecision(storeId: string, id: string): Promise<Decision> {
+  return request<Decision>(`/api/stores/${storeId}/decisions/${id}/reject`, { method: 'POST' })
+}

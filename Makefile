@@ -6,10 +6,10 @@ WEB_PORT ?= 5173
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report web web-test web-lint web-build
+.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store seed-decisions key sales-report web web-test web-lint web-build
 
 help: ## List the commands
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
 
 up: ## Start database, Redis and API (rebuilds the API image if needed)
 	docker compose up -d --build --wait
@@ -41,6 +41,9 @@ lint: ## Check formatting and lint without changing files
 
 seed-store: ## Fill the Shopify dev store with test data (see README). ARGS=--dry-run to preview
 	docker compose run --rm --no-deps -e DEV_STORE -e DEV_STORE_CLIENT_ID -e DEV_STORE_CLIENT_SECRET api python -m scripts.seed_dev_store $(ARGS)
+
+seed-decisions: ## Add a demo store with fake decisions for the dev account (development only)
+	docker compose run --rm -e WEB_PORT=$(WEB_PORT) api python -m scripts.seed_decisions
 
 key: ## Create TOKEN_ENCRYPTION_KEY in .env if it is missing (never printed)
 	@touch .env

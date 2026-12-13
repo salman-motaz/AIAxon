@@ -1,14 +1,55 @@
 {
   "app": {
-    "name": "AIAxon",
-    "title": "החלטות ברורות לחנות שלך",
-    "description": "AIAxon קוראת את נתוני החנות שלך ומציעה החלטות מבוססות מספרים אמיתיים, שאתה מאשר או דוחה."
+    "name": "AIAxon"
   },
-  "actions": { "getStarted": "התחל" },
   "language": {
     "label": "שפה",
     "he": "עברית",
     "ar": "العربية",
     "en": "English"
+  },
+  "decisions": {
+    "title": "ההחלטות שלך",
+    "loading": "טוען…",
+    "noStore": "אין עדיין חנות מחוברת.",
+    "empty": "אין החלטות כרגע.",
+    "approve": "אשר",
+    "reject": "דחה",
+    "confidenceLine": "רמת ביטחון: {{level}}",
+    "type": {
+      "reorder": "מלאי והזמנה",
+      "profit": "רווח למוצר",
+      "dead_stock": "מלאי מת",
+      "promote": "מה כדאי לקדם"
+    },
+    "numbers": {
+      "price_with_vat": "מחיר כולל מע\"מ",
+      "price_without_vat": "מחיר לפני מע\"מ",
+      "cost": "עלות רכישה",
+      "profit_per_unit": "רווח ליחידה",
+      "days_of_cover": "ימי כיסוי במלאי",
+      "supplier_lead_time": "זמן אספקה של הספק",
+      "order_quantity": "כמות להזמנה",
+      "days_without_sale": "ימים ללא מכירה",
+      "units_in_stock": "יחידות במלאי",
+      "lowest_sensible_price": "המחיר הנמוך ביותר שעדיין הגיוני"
+    },
+    "confidence": {
+      "low": "נמוכה",
+      "medium": "בינונית",
+      "high": "גבוהה"
+    },
+    "status": {
+      "pending": "ממתינה להחלטה",
+      "approved": "אושרה",
+      "rejected": "נדחתה"
+    },
+    "errors": {
+      "decision_already_decided": "כבר התקבלה החלטה על ההמלצה הזאת.",
+      "decision_not_found": "ההחלטה לא נמצאה.",
+      "store_not_found": "החנות לא נמצאה.",
+      "network": "אין חיבור לשרת. נסה שוב.",
+      "unknown": "משהו השתבש. נסה שוב."
+    }
   }
 }

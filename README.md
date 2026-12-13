@@ -44,6 +44,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make fmt` | Format the code and fix simple lint issues |
 | `make lint` | Check format and lint without changing anything (what CI runs) |
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
+| `make seed-decisions` | Development only: a demo store for the dev account with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 | `make web` | Start the frontend dev server (hot reload), then open `http://localhost:<WEB_PORT>` (default 5173) |
 | `make web-test` | Run the frontend tests |
@@ -52,6 +53,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 
 #### Frontend
 - The website is in `frontend/` (React + TypeScript + Vite). Run it with `make web` and open `http://localhost:<WEB_PORT>` (default 5173).
+- The decisions screen loads data from the API, so run `make up` (and `make seed-decisions` for demo data) before `make web`. Vite forwards `/api/...` to the `api` container (`frontend/vite.config.ts`). For now the screen shows the first store of the dev account; a store picker comes later.
 - Translations are in `frontend/src/i18n/locales/` (`he.json`, `ar.json`, `en.json`). Hebrew is the default.
 - Never hard-code UI text in a component. Add the key to **all three** files; a test fails if they differ.
 - Use `ms-`/`me-`/`ps-`/`pe-`/`text-start` classes, not `ml-`/`mr-`/`pl-`/`pr-`/`text-left`, so the layout mirrors in right-to-left languages (Hebrew, Arabic).
