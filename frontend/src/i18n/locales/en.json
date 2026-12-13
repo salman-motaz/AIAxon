@@ -1,14 +1,55 @@
 {
   "app": {
-    "name": "AIAxon",
-    "title": "Clear decisions for your store",
-    "description": "AIAxon reads your store data and suggests decisions based on real numbers, which you approve or reject."
+    "name": "AIAxon"
   },
-  "actions": { "getStarted": "Get started" },
   "language": {
     "label": "Language",
     "he": "עברית",
     "ar": "العربية",
     "en": "English"
+  },
+  "decisions": {
+    "title": "Your decisions",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "empty": "No decisions right now.",
+    "approve": "Approve",
+    "reject": "Reject",
+    "confidenceLine": "Confidence: {{level}}",
+    "type": {
+      "reorder": "Stock and reorder",
+      "profit": "Profit per product",
+      "dead_stock": "Dead stock",
+      "promote": "What to promote"
+    },
+    "numbers": {
+      "price_with_vat": "Price incl. VAT",
+      "price_without_vat": "Price excl. VAT",
+      "cost": "Purchase cost",
+      "profit_per_unit": "Profit per unit",
+      "days_of_cover": "Days of stock cover",
+      "supplier_lead_time": "Supplier lead time",
+      "order_quantity": "Quantity to order",
+      "days_without_sale": "Days without a sale",
+      "units_in_stock": "Units in stock",
+      "lowest_sensible_price": "Lowest sensible price"
+    },
+    "confidence": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "status": {
+      "pending": "Waiting for decision",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "errors": {
+      "decision_already_decided": "This recommendation was already decided.",
+      "decision_not_found": "The decision was not found.",
+      "store_not_found": "The store was not found.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
   }
 }

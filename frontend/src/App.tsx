@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { DecisionsList } from '@/components/DecisionsList'
 
 function App() {
   const { t } = useTranslation()
@@ -8,14 +8,13 @@ function App() {
   return (
     <main className="flex min-h-screen flex-col items-center gap-8 p-6">
       {/* Logical classes (ms-, text-start...) so the layout mirrors in RTL */}
-      <div className="flex w-full max-w-2xl justify-end">
+      <header className="flex w-full max-w-2xl items-center justify-between">
+        <h1 className="text-xl font-semibold">{t('app.name')}</h1>
         <LanguageSwitcher />
-      </div>
-      <section className="flex w-full max-w-2xl flex-col items-start gap-4 text-start">
-        <p className="text-sm font-medium text-muted-foreground">{t('app.name')}</p>
-        <h1 className="text-3xl font-semibold">{t('app.title')}</h1>
-        <p className="text-muted-foreground">{t('app.description')}</p>
-        <Button>{t('actions.getStarted')}</Button>
+      </header>
+      <section className="flex w-full max-w-2xl flex-col gap-4 text-start">
+        <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>
+        <DecisionsList />
       </section>
     </main>
   )
