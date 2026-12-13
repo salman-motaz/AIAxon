@@ -76,7 +76,7 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 **Week 1**
 - [ ] **F-0.1** (S) Repo `salman-motaz/AIAxon`: `main` + `dev` protected, `docs/intent.md`, `docs/plan.md`, `AGENTS.md`, `README.md`, `.gitignore`. *Done when:* both clone and push a branch.
 - [ ] **F-0.2** (S) Docker Compose (PostgreSQL + Redis) + FastAPI app with `/health` + `make up / test / fmt`. *Done when:* Moataz runs it from the README alone.
-- [ ] **F-0.3** (M) React + Vite + Tailwind + shadcn/ui, i18n with Hebrew default and RTL, switch to Arabic / English. *Done when:* one page flips he ⇄ ar ⇄ en with correct direction.
+- [x] **F-0.3** (M) React + Vite + Tailwind + shadcn/ui, i18n with Hebrew default and RTL, switch to Arabic / English. *Done when:* one page flips he ⇄ ar ⇄ en with correct direction.
 - [ ] **F-0.4** (M) CI on GitHub Actions: lint + tests for backend and frontend. *Done when:* a push shows green checks.
 - [ ] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
 

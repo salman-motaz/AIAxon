@@ -86,5 +86,18 @@ services:
     depends_on:
       - api
 
+  # Frontend dev server (React + Vite). Off by default: starts only with `make web`.
+  # The anonymous volume keeps the container's own node_modules (the Mac's would not work here).
+  web:
+    image: node:22-alpine
+    profiles: ["web"]
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
 volumes:
   db-data:

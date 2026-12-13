@@ -1,0 +1,14 @@
+{
+  "app": {
+    "name": "AIAxon",
+    "title": "Clear decisions for your store",
+    "description": "AIAxon reads your store data and suggests decisions based on real numbers, which you approve or reject."
+  },
+  "actions": { "getStarted": "Get started" },
+  "language": {
+    "label": "Language",
+    "he": "עברית",
+    "ar": "العربية",
+    "en": "English"
+  }
+}
