@@ -101,6 +101,14 @@ Right after a store connects, a **background job** copies its products, variants
 - Not done yet: Shopify's mandatory privacy webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) are needed only for app review; they belong to the Week 7 distribution decision.
 - Without `read_all_orders` (Week 7), Shopify shows only orders **created** in the last 60 days. The dev store's orders were all created in Dec 2026 (with older sale dates), so all 12 months come through; a real store's older orders will not, until the request is approved.
 
+### Daily sales (`mart.daily_sales`, for the forecast)
+After every sync the worker rebuilds one row **per variant per day** (zero-sales days included, complete days only, in the store's time zone): units sold, orders, net sales and returns without VAT, stock at the end of the day, a **stock status**, and whether the **store was closed**. Code: `app/sales/daily.py` (pure rules, tested) and `app/sales/daily_job.py` (load and save).
+
+- `in_stock` / `out_of_stock`: certain, from the daily stock snapshots (from S-1.4 on).
+- `likely_out`: a guess for the past. A stretch with no sales is marked only if the product usually sells at least once every 2 days, the chance of that many quiet days at its pace is under 0.1%, sales come back afterwards at half the pace or more, and it lasted at most 6 weeks. The end of a season and dead stock are **not** marked: marking them would teach the forecast that demand continued ("120 umbrellas at the end of winter").
+- `store_closed`: the same rule on the whole store's orders. A small store, where days without orders are normal, is never marked.
+- Check: monthly `sum(net_sales − returns_value)` equals `make sales-report` for every complete month.
+
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.
 
