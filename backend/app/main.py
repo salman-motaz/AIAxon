@@ -8,8 +8,10 @@ from fastapi import Depends, FastAPI, Response, status
 from redis.exceptions import RedisError
 
 from app.config import Settings, get_settings
+from app.stores.routes import router as stores_router
 
 app = FastAPI(title="AIAxon API")
+app.include_router(stores_router)
 
 
 async def database_is_up(database_url: str) -> bool:
