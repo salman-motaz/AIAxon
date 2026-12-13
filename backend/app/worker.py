@@ -3,9 +3,10 @@
 Run with: arq app.worker.WorkerSettings  (the `worker` service in docker-compose.yml)
 
 Jobs:
-- sync_store_history: first full copy of a store (after it connects).
+- sync_store_history: first full copy of a store (after it connects), then daily sales.
 - handle_webhook:     apply one saved webhook event (seconds after the change).
-- catch_up_store:     hourly safety net for one store: re-read what changed.
+- catch_up_store:     hourly safety net for one store: re-read what changed, then
+                      rebuild its daily sales (mart.daily_sales).
 - catch_up_all_stores (cron, every hour at :05): queue catch_up_store for each store.
 """
 
@@ -22,6 +23,7 @@ from app.db import get_engine, store_session
 from app.jobs import CATCH_UP, HANDLE_WEBHOOK, SYNC_HISTORY, queue_catch_up
 from app.platforms import get_platforms
 from app.platforms.base import StorePlatform
+from app.sales.daily_job import rebuild_daily_sales
 from app.sync.runs import SyncAlreadyRunning, catch_up, sync_history
 from app.sync.webhooks import handle_webhook_event
 
@@ -55,6 +57,7 @@ async def sync_store_history(ctx: dict, store_id: str) -> dict:
     except SyncAlreadyRunning:
         log.info("history sync: store %s is already syncing", store)
         return {"skipped": "already_running"}
+    counts["daily_sales_rows"] = await rebuild_daily_sales(store, get_engine())
     log.info("history sync: store %s done %s", store, counts)
     return counts
 
@@ -71,6 +74,7 @@ async def catch_up_store(ctx: dict, store_id: str) -> dict:
         )
     except SyncAlreadyRunning:
         return {"skipped": "already_running"}
+    counts["daily_sales_rows"] = await rebuild_daily_sales(store, get_engine())
     log.info("catch-up: store %s done %s", store, counts)
     return counts
 
