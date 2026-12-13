@@ -86,6 +86,16 @@ One-time setup:
 
 Login does not exist yet (M-1.1): in development every request acts as one fake account (`app/auth.py`); with `APP_ENV=production` it refuses. Shopify access tokens expire after 1 hour; `access_token_for()` renews them with the refresh token (90 days).
 
+### Syncing a store's data (background worker)
+Right after a store connects, a **background job** copies its products, variants (price, stock per location) and the **last 12 months of orders** (lines, VAT, discounts, returns). No customer personal data is read. Each object is saved **raw first** (`raw.platform_records`, exactly as Shopify sent it), then in cleaned tables (`core.products`, `core.variants`, `core.variant_prices`, `core.stock_levels`, `core.orders`, `core.order_lines`, `core.refund_lines`). Running it again is safe: nothing is duplicated, and a changed price is kept in `core.variant_prices` with its dates.
+
+- **Worker:** `make up` starts it (service `worker`, `app/worker.py`); `make logs-worker` shows what it does. The API only puts a message in a queue in Redis (ARQ); the worker runs it, so a long sync never blocks a web request.
+- **Run again / see results:** `POST /stores/<store_id>/sync`, then `GET /stores/<store_id>/sync` (status, counts, error).
+- **Check against Shopify:** `make sales-report STORE=aiaxon-dev` prints gross sales, discounts, returns, net sales, shipping, taxes and total sales per month (store time zone, test orders left out). Compare with Shopify admin → Analytics → Reports → "Total sales over time", same dates, by month.
+- **Money** is `NUMERIC` in the database and `Decimal` in Python, never float. **VAT** rates are rows in `core.vat_rates` by start date (17% from 2015-10-01, 18% from 2025-01-01); a new rate is a new migration, never a code change.
+- Code: `app/platforms/shopify_data.py` (GraphQL queries, paging, rate limit), `app/sync/history.py` (saving), `app/sales/totals.py` and `app/money/vat.py` (pure calculations, tested with hand-calculated numbers).
+- Without `read_all_orders` (Week 7), Shopify shows only orders **created** in the last 60 days. The dev store's orders were all created in Dec 2026 (with older sale dates), so all 12 months come through; a real store's older orders will not, until the request is approved.
+
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.
 
@@ -110,9 +120,16 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/main.py       API entry point and /health
   app/config.py     settings from environment variables
   app/db.py         store_session / account_session: the only way to reach store data
+  app/platforms/    store-platform interface + Shopify adapter (OAuth, reading data)
+  app/stores/       connecting a store, its tokens, its API routes
+  app/sync/         copying a store's data into our database
+  app/money/        money rules (VAT by date)
+  app/sales/        sales figures (pure calculations)
+  app/jobs.py       job queue; app/worker.py runs the jobs
   migrations/       Alembic database migrations
+  scripts/          dev tools: seed the dev store, sales report
   tests/            pytest tests (run against the real database and Redis)
-docker-compose.yml  PostgreSQL 17 + Redis 7 + API for local development
+docker-compose.yml  PostgreSQL 17 + Redis 7 + API + worker for local development
 Makefile            the commands above
 ```
 

@@ -5,10 +5,10 @@ API_PORT ?= 8000
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs test fmt lint migrate psql tunnel seed-store key
+.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report
 
 help: ## List the commands
-	@grep -hE '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
 
 up: ## Start database, Redis and API (rebuilds the API image if needed)
 	docker compose up -d --build --wait
@@ -19,6 +19,9 @@ down: ## Stop everything, tunnel included (database data is kept)
 
 logs: ## Follow the API logs
 	docker compose logs -f api
+
+logs-worker: ## Follow the background worker logs (store syncs)
+	docker compose logs -f worker
 
 test: ## Run the backend tests (starts database and Redis if needed)
 	docker compose run --rm api pytest $(ARGS)
@@ -49,3 +52,7 @@ tunnel: ## Open the public HTTPS address to the API (needs NGROK_* in .env)
 	@test -n "$(NGROK_AUTHTOKEN)" -a -n "$(NGROK_DOMAIN)" || { echo "Set NGROK_AUTHTOKEN and NGROK_DOMAIN in .env first (see README)."; exit 1; }
 	docker compose --profile tunnel up -d tunnel
 	@echo "Tunnel: https://$(NGROK_DOMAIN)/health  (stop with: make down)"
+
+
+sales-report: ## Sales totals per month, to compare with Shopify. STORE=aiaxon-dev
+	docker compose run --rm --no-deps api python -m scripts.sales_report $(STORE)

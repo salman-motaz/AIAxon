@@ -18,7 +18,8 @@ from app.auth import current_account_id
 from app.cache import get_redis
 from app.config import Settings, get_settings
 from app.crypto import TokenCipher, get_cipher
-from app.db import account_session, get_engine
+from app.db import account_session, get_engine, store_session
+from app.jobs import JobQueue, get_job_queue, queue_history_sync
 from app.platforms import get_platforms, platform_or_404
 from app.platforms.base import InvalidCallback, PlatformAuthError, StorePlatform
 from app.stores.oauth_state import create_state, take_state
@@ -30,6 +31,7 @@ Account = Annotated[UUID, Depends(current_account_id)]
 Platforms = Annotated[dict[str, StorePlatform], Depends(get_platforms)]
 Redis = Annotated[redis.Redis, Depends(get_redis)]
 Engine = Annotated[AsyncEngine, Depends(get_engine)]
+Queue = Annotated[JobQueue, Depends(get_job_queue)]
 
 
 def callback_url(settings: Settings, platform: str) -> str:
@@ -66,6 +68,7 @@ async def store_callback(
     redis_client: Redis,
     engine: Engine,
     cipher: Annotated[TokenCipher, Depends(get_cipher)],
+    queue: Queue,
 ) -> dict:
     platform = platform_or_404(platform_name, platforms)
     params = dict(request.query_params)
@@ -93,6 +96,8 @@ async def store_callback(
         )
     except StoreAlreadyConnected:
         raise HTTPException(409, "store_already_connected") from None
+    # First connection (or reconnect): copy 12 months of history in the background.
+    await queue_history_sync(queue, store_uuid)
     # The website (F-0.3) will turn this into a redirect to the store's page.
     return {"connected": True, "store_id": str(store_uuid), "store": saved["store_id"]}
 
@@ -104,6 +109,40 @@ async def list_my_stores(account_id: Account, engine: Engine) -> list[dict]:
             text(
                 "SELECT id, platform, platform_store_id, name, created_at"
                 " FROM core.stores ORDER BY created_at"
+            )
+        )
+        return [dict(row) for row in rows.mappings()]
+
+
+async def member_store_or_404(account_id: UUID, store_id: UUID, engine: AsyncEngine) -> None:
+    """The account may work on this store only if it is a member (RLS shows only its stores)."""
+    async with account_session(account_id, engine) as conn:
+        found = await conn.scalar(
+            text("SELECT 1 FROM core.stores WHERE id = :id"), {"id": store_id}
+        )
+    if not found:
+        raise HTTPException(404, "store_not_found")
+
+
+@router.post("/{store_id}/sync", status_code=202)
+async def start_history_sync(
+    store_id: UUID, account_id: Account, engine: Engine, queue: Queue
+) -> dict:
+    """Copy the store's history again (safe to repeat: nothing is duplicated)."""
+    await member_store_or_404(account_id, store_id, engine)
+    await queue_history_sync(queue, store_id)
+    return {"queued": True}
+
+
+@router.get("/{store_id}/sync")
+async def list_syncs(store_id: UUID, account_id: Account, engine: Engine) -> list[dict]:
+    """The store's last syncs, newest first: status, counts, error."""
+    await member_store_or_404(account_id, store_id, engine)
+    async with store_session(store_id, engine) as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT id, kind, status, orders_since, started_at, finished_at, counts, error"
+                " FROM core.sync_runs ORDER BY started_at DESC LIMIT 10"
             )
         )
         return [dict(row) for row in rows.mappings()]
