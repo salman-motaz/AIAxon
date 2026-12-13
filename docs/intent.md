@@ -280,6 +280,7 @@ Full detail: Technical Foundation doc (https://claude.ai/artifact/43513ZsxWeHKAd
 ### Working with Claude
 - Claude writes the risky infrastructure (security, isolation, migrations, login, platform connections, the part that carries out actions, CI). The team writes the business logic (decision rules, calculations, screens) and Claude reviews it. Every file comes with a short explanation.
 - **Ask the team first** (in addition to §0): deleting files or data, force-push, pushing to `main`, anything that costs money, acting outside for the team (publishing, app reviews, messaging), touching a real store, ad account, real data or secrets.
+- **Commits are made by the team member, not by the AI tool.** The AI tool never runs `git commit` or `git push` itself. Before every commit it gives the team member, in the chat, the exact commands to paste into the terminal (branch, `git add`, `git commit -m "..."`, `git push`). The commit message has **no AI attribution**: no `Co-Authored-By: Claude`, no "Generated with…" line. So every commit on GitHub shows the team member (Moataz or Salman) as its author.
 - Time: 10–20 hours a week each — plan for the low end.
 
 ---
@@ -307,3 +308,4 @@ Full detail: Technical Foundation doc (https://claude.ai/artifact/43513ZsxWeHKAd
 | 2026-12-01 | Removed: deciding the proof method after the scope meeting with Dr. Harel | The team's request |
 | 2026-12-01 | **Final version.** Moataz's and Salman's intent files combined into one, with Moataz's as the base. Added from Salman's: technical choices and engineering rules, forecasting model, 5 beta users, more profit ideas after types 1–3, login, email alerts, usage events. Ads moved from "deferred" to "in stages" (§11). | Team decision |
 | 2026-12-09 | The agent writes all code and the team reviews it; each member merges his own work to `dev` without the other's approval, and explains it in the weekly meeting (replaces §14 "team writes business logic" and "pull request + review") | Planning interview |
+| 2026-12-13 | §14 "Working with Claude": the AI tool never commits or pushes; before every commit it gives the team member the commands to paste, with no AI attribution in the message | Moataz's request: commits on GitHub must show the team member as author |
