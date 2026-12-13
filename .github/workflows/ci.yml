@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Lint the backend (ruff)
         run: make lint
       - name: Run the backend tests (starts PostgreSQL and Redis)
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Lint the frontend (ESLint + TypeScript)
         run: make web-lint
       - name: Run the frontend tests
