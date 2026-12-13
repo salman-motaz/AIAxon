@@ -46,6 +46,22 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 | `make dataset` / `make backtest` | Download the public dataset / score the forecasting methods on it (see below) |
+| `make web` | Start the frontend dev server (hot reload), then open `http://localhost:<WEB_PORT>` (default 5173) |
+| `make web-test` | Run the frontend tests |
+| `make web-lint` | Check the frontend with ESLint and the TypeScript compiler |
+| `make web-build` | Build the frontend for production (checks it compiles) |
+
+#### Frontend
+- The website is in `frontend/` (React + TypeScript + Vite). Run it with `make web` and open `http://localhost:<WEB_PORT>` (default 5173).
+- Translations are in `frontend/src/i18n/locales/` (`he.json`, `ar.json`, `en.json`). Hebrew is the default.
+- Never hard-code UI text in a component. Add the key to **all three** files; a test fails if they differ.
+- Use `ms-`/`me-`/`ps-`/`pe-`/`text-start` classes, not `ml-`/`mr-`/`pl-`/`pr-`/`text-left`, so the layout mirrors in right-to-left languages (Hebrew, Arabic).
+
+#### CI
+- GitHub Actions (`.github/workflows/ci.yml`) runs on every push, and on every pull request to `dev` or `main`.
+- It runs the same commands as above, nothing else: `make lint` and `make test` (backend), `make web-lint`, `make web-test` and `make web-build` (frontend).
+- Results: the **Actions** tab on GitHub, or the checks at the bottom of the pull request.
+- Rule: merge to `dev` only when CI is green.
 
 ### Port already in use?
 If `make up` fails with "port is already allocated", copy `.env.example` to `.env` (it is git-ignored) and pick free ports:
@@ -53,6 +69,7 @@ If `make up` fails with "port is already allocated", copy `.env.example` to `.en
 API_PORT=8001
 DB_PORT=5433
 REDIS_PORT=6380
+WEB_PORT=5174
 ```
 Then open `http://localhost:<API_PORT>/health`.
 
