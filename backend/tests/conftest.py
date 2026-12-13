@@ -62,3 +62,57 @@ def two_stores(test_db):
     yield data
     with psycopg.connect(test_db.admin) as conn:
         conn.execute("TRUNCATE core.stores, core.accounts CASCADE")  # and every table under them
+
+
+@pytest.fixture
+async def fake_store(test_db):
+    """A connected Shopify store whose Shopify is faked (tests/shopify_fixtures.py).
+
+    s.run(now=...) runs the history sync; s.shopify holds the fake store's data,
+    which a test can change before the next sync. Removed after the test.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    import httpx2
+    from cryptography.fernet import Fernet
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.crypto import TokenCipher
+    from app.db import sqlalchemy_url
+    from app.platforms.base import AccessGrant
+    from app.platforms.shopify import ShopifyPlatform
+    from app.stores.service import save_connected_store
+    from app.sync.runs import sync_history
+    from tests import shopify_fixtures as fx
+
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    engine = create_async_engine(sqlalchemy_url(test_db.app), poolclass=NullPool)
+    with psycopg.connect(test_db.admin) as conn:
+        account = conn.execute(
+            "INSERT INTO core.accounts (email) VALUES ('sync@example.com') RETURNING id"
+        ).fetchone()[0]
+    cipher = TokenCipher(Fernet.generate_key().decode())
+    grant = AccessGrant(fx.TOKEN, "read_orders", now + timedelta(days=3650))
+    store_id = await save_connected_store(
+        engine, cipher, account, "shopify", "aiaxon-dev.myshopify.com", grant
+    )
+    shopify = fx.FakeShopify(*fx.catalog_and_orders())
+    platform = ShopifyPlatform("id", fx.CLIENT_SECRET, "", httpx2.MockTransport(shopify.handler))
+
+    async def run(now=now, webhook_url=None):
+        return await sync_history(store_id, engine, cipher, platform, now, webhook_url)
+
+    yield SimpleNamespace(
+        store_id=store_id,
+        shopify=shopify,
+        platform=platform,
+        engine=engine,
+        cipher=cipher,
+        run=run,
+        now=now,
+        account=account,
+    )
+    await engine.dispose()
+    with psycopg.connect(test_db.admin) as conn:
+        conn.execute("TRUNCATE core.stores, core.accounts CASCADE")

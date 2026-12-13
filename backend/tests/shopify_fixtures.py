@@ -2,10 +2,13 @@
 (amounts come as strings such as "268.8", ids as gid://shopify/...)."""
 
 import json
+from datetime import datetime
 
 import httpx2
 
 LOCATION = {"id": "gid://shopify/Location/1", "name": "Shop location"}
+TOKEN = "shpat_TOP_SECRET_SYNC"
+CLIENT_SECRET = "test-client-secret"
 
 
 def money(amount: str) -> dict:
@@ -82,13 +85,14 @@ def order(
     refunds: list | None = None,
     refunded: str = "0.0",
     test: bool = False,
+    updated_at: str = "2026-12-11T18:17:15Z",
 ) -> dict:
     return {
         "id": f"gid://shopify/Order/{n}",
         "name": f"#{n}",
         "processedAt": processed_at,
         "createdAt": "2026-12-11T18:17:15Z",
-        "updatedAt": "2026-12-11T18:17:15Z",
+        "updatedAt": updated_at,
         "cancelledAt": None,
         "currencyCode": "ILS",
         "taxesIncluded": True,
@@ -137,13 +141,14 @@ THROTTLE = {"maximumAvailable": 2000.0, "currentlyAvailable": 1900, "restoreRate
 
 
 class FakeShopify:
-    """Answers our four queries from lists the test can change between syncs.
+    """Answers our queries from lists the test can change between syncs.
 
     Orders come 2 per page, to exercise paging. Records every request.
     """
 
     def __init__(self, products, variants, orders):
         self.products, self.variants, self.orders = products, variants, orders
+        self.webhooks: list[dict] = []
         self.requests: list[dict] = []
         self.tokens: list[str] = []
 
@@ -157,12 +162,82 @@ class FakeShopify:
         elif "query Variants" in query:
             data = {"productVariants": page(self.variants)}
         elif "query Orders" in query:
-            start = int(variables.get("after") or 0)
-            chunk = self.orders[start : start + 2]
-            more = start + 2 < len(self.orders)
-            data = {"orders": page(chunk, more, str(start + 2) if more else None)}
+            data = {"orders": self.orders_page(variables)}
+        elif "query Order(" in query:
+            data = {"order": self.find(self.orders, variables["id"])}
+        elif "query Product(" in query:
+            data = {"product": self.product_with_variants(variables["id"])}
+        elif "query Stock(" in query:
+            found = [v for v in self.variants if v["inventoryItem"]["id"] == variables["id"]]
+            data = {"inventoryItem": {"variant": found[0]} if found else None}
+        elif "query Webhooks" in query:
+            data = {"webhookSubscriptions": page(self.webhooks)}
+        elif "mutation Subscribe" in query:
+            sub = {
+                "id": f"gid://shopify/WebhookSubscription/{len(self.webhooks) + 1}",
+                "topic": variables["topic"],
+                "uri": variables["sub"]["uri"],
+                "includeFields": variables["sub"]["includeFields"],
+            }
+            self.webhooks.append(sub)
+            data = {
+                "webhookSubscriptionCreate": {
+                    "webhookSubscription": {"id": sub["id"]},
+                    "userErrors": [],
+                }
+            }
         else:
             data = {"shop": SHOP}
         return httpx2.Response(
             200, json={"data": data, "extensions": {"cost": {"throttleStatus": THROTTLE}}}
         )
+
+    def orders_page(self, variables: dict) -> dict:
+        # search looks like: processed_at:>='2025-12-13T12:00:00Z' (or updated_at)
+        field, since = variables["search"].split(":>=")
+        since = datetime.fromisoformat(since.strip("'"))
+        key = "processedAt" if field == "processed_at" else "updatedAt"
+        matching = [o for o in self.orders if datetime.fromisoformat(o[key]) >= since]
+        start = int(variables.get("after") or 0)
+        chunk = matching[start : start + 2]
+        more = start + 2 < len(matching)
+        return page(chunk, more, str(start + 2) if more else None)
+
+    @staticmethod
+    def find(nodes: list, node_id: str):
+        return next((n for n in nodes if n["id"] == node_id), None)
+
+    def product_with_variants(self, product_id: str):
+        found = self.find(self.products, product_id)
+        if found is None:
+            return None
+        mine = [v for v in self.variants if v["product"]["id"] == product_id]
+        return {**found, "variants": page(mine)}
+
+
+def catalog_and_orders():
+    products = [product(1, "מטריה"), product(2, "חולצת קיץ")]
+    variants = [variant(10, 1, "59.90"), variant(20, 2, "39.90")]
+    orders = [
+        order(1001, "2025-12-20T10:00:00Z", [line(1, 10, "59.9", 2, "18.27")], "119.8", "18.27"),
+        order(
+            1002,
+            "2026-03-01T10:00:00Z",
+            [line(2, 20, "39.9", 1, "6.09")],
+            "69.9",
+            "10.67",
+            shipping="30.0",
+            shipping_tax="4.58",
+            refunds=[refund(5, 2, 1, "39.9", "6.09", "2026-03-05T09:00:00Z")],
+            refunded="39.9",
+        ),
+        order(
+            1003,
+            "2026-06-01T10:00:00Z",
+            [line(3, 10, "59.9", 1, "9.14")],
+            "59.9",
+            "9.14",
+            test=True,
+        ),
+    ]
+    return products, variants, orders

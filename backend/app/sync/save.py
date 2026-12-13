@@ -1,86 +1,22 @@
-"""History sync: copy a store's last 12 months from its platform (S-1.3).
+"""Saving platform data into our tables. Every function works inside a
+store-session transaction that the caller opened (Row-Level Security), and is
+safe to repeat: rows are matched by the platform's id and updated.
 
-Order of work: shop details -> products -> variants (with price and stock) ->
-orders (with lines and returns). Each object is saved raw first, then in the
-cleaned tables, in batches; each batch is one transaction inside the store's
-own session (Row-Level Security).
-
-Safe to run again: every row is matched by the platform's id and updated, so
-a second run never makes duplicates.
+Order matters: products before their variants, variants before the orders
+that point at them.
 """
 
 import json
 from collections.abc import AsyncIterator, Iterable
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.crypto import TokenCipher
-from app.db import store_session
-from app.platforms.base import (
-    OrderData,
-    ProductData,
-    RawRecord,
-    StorePlatform,
-    VariantData,
-)
-from app.stores.service import access_token_for
+from app.platforms.base import OrderData, ProductData, RawRecord, VariantData
 
-HISTORY_DAYS = 365  # intent §7: 12 months on first connection
 BATCH = 100  # objects per transaction
-STALE_AFTER = timedelta(hours=3)  # a "running" sync older than this was cut off (crash)
-
-
-class SyncAlreadyRunning(Exception):
-    """Another sync of this store is still running."""
-
-
-async def start_run(engine: AsyncEngine, store_id: UUID, orders_since: datetime) -> UUID:
-    async with store_session(store_id, engine) as conn:
-        # A sync that crashed stays "running" and would block every later one.
-        await conn.execute(
-            text("""
-                UPDATE core.sync_runs
-                SET status = 'failed', finished_at = now(), error = 'stopped without finishing'
-                WHERE status = 'running' AND started_at < now() - make_interval(secs => :secs)
-            """),
-            {"secs": STALE_AFTER.total_seconds()},
-        )
-    try:
-        async with store_session(store_id, engine) as conn:
-            return await conn.scalar(
-                text("""
-                    INSERT INTO core.sync_runs (store_id, kind, orders_since)
-                    VALUES (:store, 'history', :since) RETURNING id
-                """),
-                {"store": store_id, "since": orders_since},
-            )
-    except IntegrityError:
-        raise SyncAlreadyRunning(str(store_id)) from None  # index sync_runs_one_running
-
-
-async def finish_run(
-    engine: AsyncEngine, store_id: UUID, run_id: UUID, counts: dict, error: str | None = None
-) -> None:
-    async with store_session(store_id, engine) as conn:
-        await conn.execute(
-            text("""
-                UPDATE core.sync_runs
-                SET status = :status, finished_at = now(), counts = CAST(:counts AS jsonb),
-                    error = :error
-                WHERE id = :id
-            """),
-            {
-                "id": run_id,
-                "status": "failed" if error else "done",
-                "counts": json.dumps(counts),
-                "error": error,
-            },
-        )
 
 
 async def batches(items: AsyncIterator, size: int = BATCH) -> AsyncIterator[list]:
@@ -92,9 +28,6 @@ async def batches(items: AsyncIterator, size: int = BATCH) -> AsyncIterator[list
             batch = []
     if batch:
         yield batch
-
-
-# ---- Saving (one batch, inside one store-session transaction) -----------------
 
 
 async def save_raw(conn: AsyncConnection, store_id: UUID, records: Iterable[RawRecord]) -> None:
@@ -125,7 +58,8 @@ async def save_product(conn: AsyncConnection, store_id: UUID, product: ProductDa
                 title = EXCLUDED.title, product_type = EXCLUDED.product_type,
                 vendor = EXCLUDED.vendor, status = EXCLUDED.status, tags = EXCLUDED.tags,
                 platform_created_at = EXCLUDED.platform_created_at,
-                platform_updated_at = EXCLUDED.platform_updated_at, synced_at = now()
+                platform_updated_at = EXCLUDED.platform_updated_at, synced_at = now(),
+                deleted_at = NULL  -- seen in the store again
         """),
         {
             "store": store_id,
@@ -142,9 +76,12 @@ async def save_product(conn: AsyncConnection, store_id: UUID, product: ProductDa
 
 
 async def save_variant(
-    conn: AsyncConnection, store_id: UUID, variant: VariantData, now: datetime
+    conn: AsyncConnection, store_id: UUID, variant: VariantData, now: datetime, day: date
 ) -> bool:
-    """Save one variant with its price history and stock. False if its product is unknown."""
+    """Save one variant with its price history, stock and today's stock snapshot.
+
+    `day` is today in the store's time zone. False if the variant's product is unknown.
+    """
     variant_id = await conn.scalar(
         text("""
             INSERT INTO core.variants (store_id, product_id, platform_id, title, sku, price,
@@ -221,6 +158,25 @@ async def save_variant(
         """),
         {"variant": variant_id, "locs": [s.location_platform_id for s in variant.stock]},
     )
+
+    # Today's stock snapshot: each change overwrites it, so the last one of the day stays.
+    if variant.tracked:
+        await conn.execute(
+            text("""
+                INSERT INTO core.stock_snapshots (store_id, variant_id, day, available, taken_at)
+                VALUES (:store, :variant, :day, :available, :now)
+                ON CONFLICT (variant_id, day) DO UPDATE
+                SET available = EXCLUDED.available, taken_at = EXCLUDED.taken_at
+                WHERE core.stock_snapshots.taken_at <= EXCLUDED.taken_at
+            """),
+            {
+                "store": store_id,
+                "variant": variant_id,
+                "day": day,
+                "available": sum(level.available for level in variant.stock),
+                "now": now,
+            },
+        )
     return True
 
 
@@ -323,68 +279,3 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
                 "tax": item.tax,
             },
         )
-
-
-# ---- The whole sync -------------------------------------------------------------
-
-
-async def sync_history(
-    store_id: UUID,
-    engine: AsyncEngine,
-    cipher: TokenCipher,
-    platform: StorePlatform,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Copy the store's products, variants, stock and last 12 months of orders.
-
-    Returns the counts. Raises SyncAlreadyRunning if another sync of the store runs.
-    """
-    now = now or datetime.now(UTC)
-    since = now - timedelta(days=HISTORY_DAYS)
-    run_id = await start_run(engine, store_id, since)
-    counts = {"products": 0, "variants": 0, "variants_skipped": 0, "orders": 0}
-
-    async def token() -> str:
-        return await access_token_for(store_id, engine, cipher, platform)
-
-    try:
-        async with store_session(store_id, engine) as conn:
-            platform_store_id = await conn.scalar(
-                text("SELECT platform_store_id FROM core.stores WHERE id = :id"), {"id": store_id}
-            )
-        shop = await platform.shop(platform_store_id, token)
-        async with store_session(store_id, engine) as conn:
-            await conn.execute(
-                text(
-                    "UPDATE core.stores SET name = :n, currency = :c, timezone = :tz WHERE id = :id"
-                ),
-                {"n": shop.name, "c": shop.currency, "tz": shop.timezone, "id": store_id},
-            )
-
-        async for batch in batches(platform.products(platform_store_id, token)):
-            async with store_session(store_id, engine) as conn:
-                await save_raw(conn, store_id, (raw for raw, _ in batch))
-                for _, product in batch:
-                    await save_product(conn, store_id, product)
-            counts["products"] += len(batch)
-
-        async for batch in batches(platform.variants(platform_store_id, token)):
-            async with store_session(store_id, engine) as conn:
-                await save_raw(conn, store_id, (raw for raw, _ in batch))
-                for _, variant in batch:
-                    saved = await save_variant(conn, store_id, variant, now)
-                    counts["variants" if saved else "variants_skipped"] += 1
-
-        async for batch in batches(platform.orders(platform_store_id, token, since)):
-            async with store_session(store_id, engine) as conn:
-                await save_raw(conn, store_id, (raw for raw, _ in batch))
-                for _, order in batch:
-                    await save_order(conn, store_id, order)
-            counts["orders"] += len(batch)
-    except Exception as error:
-        # Short reason only: the type and first line. Never a token (none is in our errors).
-        reason = f"{type(error).__name__}: {str(error).splitlines()[0] if str(error) else ''}"
-        await finish_run(engine, store_id, run_id, counts, error=reason[:300])
-        raise
-    await finish_run(engine, store_id, run_id, counts)
-    return counts

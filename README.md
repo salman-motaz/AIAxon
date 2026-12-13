@@ -90,10 +90,15 @@ Login does not exist yet (M-1.1): in development every request acts as one fake 
 Right after a store connects, a **background job** copies its products, variants (price, stock per location) and the **last 12 months of orders** (lines, VAT, discounts, returns). No customer personal data is read. Each object is saved **raw first** (`raw.platform_records`, exactly as Shopify sent it), then in cleaned tables (`core.products`, `core.variants`, `core.variant_prices`, `core.stock_levels`, `core.orders`, `core.order_lines`, `core.refund_lines`). Running it again is safe: nothing is duplicated, and a changed price is kept in `core.variant_prices` with its dates.
 
 - **Worker:** `make up` starts it (service `worker`, `app/worker.py`); `make logs-worker` shows what it does. The API only puts a message in a queue in Redis (ARQ); the worker runs it, so a long sync never blocks a web request.
+- **Webhooks (live changes):** the sync subscribes the store to webhooks at `<PUBLIC_BASE_URL>/webhooks/shopify`: orders created / changed, products created / changed / deleted, stock changes, app removed. `POST /webhooks/shopify` checks Shopify's signature, saves the event (`raw.webhook_events`, once even if Shopify retries), and the worker reads the changed object again and saves it. A new order is in our tables within seconds. We ask Shopify for **ids only** in each webhook (`includeFields`), so no customer data reaches us.
+- **Hourly catch-up** (worker cron, every hour at :05 UTC): for every connected store, products and stock again plus every order changed since the last sync. A lost webhook (tunnel down, server restarting) is picked up within the hour.
+- **Stock history:** Shopify keeps none, so `core.stock_snapshots` keeps each variant's stock per day (the store's own day), updated on every stock change and every catch-up.
+- The tunnel must be up (`make tunnel`) for webhooks to reach your laptop. Without it, the catch-up still brings every change, just later.
 - **Run again / see results:** `POST /stores/<store_id>/sync`, then `GET /stores/<store_id>/sync` (status, counts, error).
 - **Check against Shopify:** `make sales-report STORE=aiaxon-dev` prints gross sales, discounts, returns, net sales, shipping, taxes and total sales per month (store time zone, test orders left out). Compare with Shopify admin → Analytics → Reports → "Total sales over time", same dates, by month.
 - **Money** is `NUMERIC` in the database and `Decimal` in Python, never float. **VAT** rates are rows in `core.vat_rates` by start date (17% from 2015-10-01, 18% from 2025-01-01); a new rate is a new migration, never a code change.
-- Code: `app/platforms/shopify_data.py` (GraphQL queries, paging, rate limit), `app/sync/history.py` (saving), `app/sales/totals.py` and `app/money/vat.py` (pure calculations, tested with hand-calculated numbers).
+- Code: `app/platforms/shopify_data.py` (GraphQL queries, paging, rate limit, webhook subscriptions), `app/sync/save.py` (saving), `app/sync/runs.py` (full sync and catch-up), `app/sync/webhooks.py` (handling an event), `app/sales/totals.py` and `app/money/vat.py` (pure calculations, tested with hand-calculated numbers).
+- Not done yet: Shopify's mandatory privacy webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) are needed only for app review; they belong to the Week 7 distribution decision.
 - Without `read_all_orders` (Week 7), Shopify shows only orders **created** in the last 60 days. The dev store's orders were all created in Dec 2026 (with older sale dates), so all 12 months come through; a real store's older orders will not, until the request is approved.
 
 ### Test data in the dev store (`make seed-store`)
@@ -122,7 +127,8 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/db.py         store_session / account_session: the only way to reach store data
   app/platforms/    store-platform interface + Shopify adapter (OAuth, reading data)
   app/stores/       connecting a store, its tokens, its API routes
-  app/sync/         copying a store's data into our database
+  app/sync/         copying a store's data: full sync, hourly catch-up, webhook events
+  app/webhooks/     receiving webhooks (signature check, saved once)
   app/money/        money rules (VAT by date)
   app/sales/        sales figures (pure calculations)
   app/jobs.py       job queue; app/worker.py runs the jobs
