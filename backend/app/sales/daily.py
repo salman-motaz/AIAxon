@@ -10,8 +10,12 @@ How a zero-sales stretch is judged when no stock snapshot exists (the past):
 it is marked `likely_out` only if ALL of these hold:
   1. Unlikely by chance: at the usual pace of the 28 days before it, the chance
      of that many days with no sale is under 0.1% (Poisson: e^(−pace × days)).
-     2 a day for 7 days -> e^−14, almost impossible. And the usual pace is at
-     least one sale every 2 days: slower sellers have quiet months by chance
+     2 orders a day for 7 days -> e^−14, almost impossible. The pace counts
+     orders, not units: one customer buying 24 at once is one event, and
+     counting units would make the quiet days between bulk orders look
+     impossible (on Online Retail II, units flagged 12.5% of all days, orders
+     0.56%; S-2.2). And the usual pace is at
+     least one order every 2 days: slower sellers have quiet months by chance
      too often to judge. (Measured on the dev store, whose products sell at
      most 0.13 a day: a 1% threshold without a minimum pace flagged 203 days
      where nothing was out of stock; these settings flag none.)
@@ -35,7 +39,7 @@ from uuid import UUID
 WINDOW_DAYS = 28  # the usual pace is measured over this many days before a stretch
 MAX_GAP_DAYS = 42  # longer than 6 weeks: a season, not a stock-out
 CHANCE = 0.001  # below this chance, a stretch of no sales is "unusual"
-MIN_PACE = 0.5  # sales (or orders) per day; slower series are not judged at all
+MIN_PACE = 0.5  # orders per day; slower series are not judged at all
 RESUME_SHARE = 0.5  # sales must come back at least at half the earlier pace
 
 ZERO = Decimal("0")
@@ -81,7 +85,9 @@ class DayRow:
 
 
 def unusual_zero_days(units: Sequence[int]) -> set[int]:
-    """Indexes of days inside zero-sales stretches that look like 'could not be bought'."""
+    """Indexes of days inside zero-sales stretches that look like 'could not be bought'.
+
+    units: orders per day (of one product, or of the whole store for closed days)."""
     flagged: set[int] = set()
     n = len(units)
     i = 0
@@ -147,7 +153,8 @@ def build_daily_sales(
         start = position.get(variant.first_day, 0) if variant.first_day else 0
         if variant.first_day and variant.first_day > last_day:
             continue
-        guessed = unusual_zero_days(series[start:])
+        daily_orders = [len(orders.get((variant.variant_id, n), ())) for n in range(len(days))]
+        guessed = unusual_zero_days(daily_orders[start:])
         for n in range(start, len(days)):
             stock = snapshots.get((variant.variant_id, days[n]))
             if stock is not None:
