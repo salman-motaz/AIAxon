@@ -149,6 +149,17 @@ def test_an_inferred_gap_is_marked_likely_out():
     assert not any(r.store_closed for r in rows)
 
 
+def test_bulk_orders_with_a_quiet_day_between_are_not_stock_outs():
+    # One customer order of 24 every second day: 12 units a day on average, yet
+    # a day without an order is normal. Units arrive in lumps, orders one by one,
+    # so the rule counts orders (found on the Online Retail II data in S-2.2,
+    # where counting units flagged 12.5% of all days).
+    umbrellas = [SaleLine(UMBRELLA, day(n), f"u{n}", 24, D("1200")) for n in range(0, 90, 2)]
+    shirts = [SaleLine(SHIRT, day(n), f"s{n}", 1, D("40")) for n in range(90)]
+    rows = build(umbrellas + shirts, last=day(89))
+    assert not any(r.stock_status == "likely_out" for r in rows)
+
+
 def test_a_snapshot_wins_over_a_guess():
     snapshots = {(UMBRELLA, day(31)): 5}
     rows = build(umbrella_gap_while_shirts_sell(), snapshots=snapshots, last=day(66))

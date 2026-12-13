@@ -46,6 +46,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
 | `make seed-decisions` | Development only: a demo store for the dev account with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
+| `make dataset` / `make backtest` | Download the public dataset / score the forecasting methods on it (see below) |
 | `make web` | Start the frontend dev server (hot reload), then open `http://localhost:<WEB_PORT>` (default 5173) |
 | `make web-test` | Run the frontend tests |
 | `make web-lint` | Check the frontend with ESLint and the TypeScript compiler |
@@ -124,9 +125,18 @@ Right after a store connects, a **background job** copies its products, variants
 After every sync the worker rebuilds one row **per variant per day** (zero-sales days included, complete days only, in the store's time zone): units sold, orders, net sales and returns without VAT, stock at the end of the day, a **stock status**, and whether the **store was closed**. Code: `app/sales/daily.py` (pure rules, tested) and `app/sales/daily_job.py` (load and save).
 
 - `in_stock` / `out_of_stock`: certain, from the daily stock snapshots (from S-1.4 on).
-- `likely_out`: a guess for the past. A stretch with no sales is marked only if the product usually sells at least once every 2 days, the chance of that many quiet days at its pace is under 0.1%, sales come back afterwards at half the pace or more, and it lasted at most 6 weeks. The end of a season and dead stock are **not** marked: marking them would teach the forecast that demand continued ("120 umbrellas at the end of winter").
+- `likely_out`: a guess for the past. A stretch with no sales is marked only if the product usually gets at least one order every 2 days (orders, not units: a bulk order of 24 is one event), the chance of that many quiet days at its pace is under 0.1%, sales come back afterwards at half the pace or more, and it lasted at most 6 weeks. The end of a season and dead stock are **not** marked: marking them would teach the forecast that demand continued ("120 umbrellas at the end of winter").
 - `store_closed`: the same rule on the whole store's orders. A small store, where days without orders are normal, is never marked.
 - Check: monthly `sum(net_sales − returns_value)` equals `make sales-report` for every complete month.
+
+### Forecast backtest on a public dataset (`make backtest`)
+The forecast is developed and measured on **Online Retail II** (UCI, CC BY 4.0: two years of one UK online gift shop), never on the dev store and never shown as a real store (intent §9.1). Plan and status: `ml/TRAINING_PLAN.md`.
+
+```bash
+make dataset    # once: downloads 45 MB into ml/data/ (not committed)
+make backtest   # about 5 minutes; writes ml/results/simple_methods.md
+```
+The dataset is cleaned into our own sale lines (`backend/scripts/online_retail.py`) and turned into daily sales with the same code as a real store, closed days and likely stock-outs included. Then the last 12 × 28 days are forecast window by window, each only from the days before it, and scored with WAPE. Code: `app/forecast/simple.py` (the methods) and `app/forecast/backtest.py` (WAPE, windows), both pure and tested.
 
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.
@@ -158,11 +168,13 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/webhooks/     receiving webhooks (signature check, saved once)
   app/money/        money rules (VAT by date)
   app/sales/        sales figures (pure calculations)
+  app/forecast/     demand forecasting: simple methods, WAPE backtest
   app/jobs.py       job queue; app/worker.py runs the jobs
   migrations/       Alembic database migrations
-  scripts/          dev tools: seed the dev store, sales report
+  scripts/          dev tools: seed the dev store, sales report, dataset backtest
   tests/            pytest tests (run against the real database and Redis)
 docker-compose.yml  PostgreSQL 17 + Redis 7 + API + worker for local development
+ml/                 forecast training plan and results (ml/data/ is downloaded, not committed)
 Makefile            the commands above
 ```
 
