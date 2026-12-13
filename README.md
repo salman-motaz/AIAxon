@@ -79,7 +79,10 @@ One-time setup:
 2. `.env`: `PUBLIC_BASE_URL=https://<your ngrok domain>` (Shopify must reach the API over HTTPS).
 3. Shopify **Dev Dashboard** → app **`AIAxon`** (not "Dev Tools"): App URL = your `PUBLIC_BASE_URL`, **Embed app in Shopify admin: off**, Allowed redirection URL = `<PUBLIC_BASE_URL>/stores/callback/shopify`, scopes `read_products,read_inventory,read_locations,read_orders`, protected customer data **Level 1 only**. Release.
 4. Copy its Client ID / secret into `.env` as `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`, then `make up` and `make tunnel`.
-5. Open `<PUBLIC_BASE_URL>/stores/connect/shopify?store=aiaxon-dev` in the browser and approve.
+5. Turn on **two-step authentication** on your Shopify account (accounts.shopify.com → Security). Without it Shopify answers "[TFA] Unauthorized Access" when you approve.
+6. Open `<PUBLIC_BASE_URL>/stores/connect/shopify?store=aiaxon-dev` in **Chrome** (Safari can show ngrok's warning page blank), press **Visit Site**, then approve. You should see `{"connected": true, ...}`.
+
+`read_all_orders` is not requested yet: Shopify takes the request only after the app's distribution method is chosen (Week 7). Until then the app reads the last 60 days of orders.
 
 Login does not exist yet (M-1.1): in development every request acts as one fake account (`app/auth.py`); with `APP_ENV=production` it refuses. Shopify access tokens expire after 1 hour; `access_token_for()` renews them with the refresh token (90 days).
 

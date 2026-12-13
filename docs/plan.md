@@ -94,13 +94,13 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 
 | Week | Salman | Moataz |
 |---|---|---|
-| 3 | **S-1.1** Shopify OAuth connect from the website; access key encrypted, never logged; store-platform interface (Shopify not hard-coded). **Request `read_all_orders` in the Partner Dashboard this week** — without it Shopify gives only the last 60 days of orders. *Done when:* dev store connects; request sent. | **M-1.1** Login: email + password and Google. *Done when:* sign up, log out, log in. |
+| 3 | ✅ **S-1.1** Shopify OAuth connect from the website; access key encrypted, never logged; store-platform interface (Shopify not hard-coded). ~~Request `read_all_orders` this week~~ — **moved to Week 7**: Shopify accepts the request only after the app's distribution method is chosen, and that choice is final. Until then Shopify gives only the last 60 days of orders (all dev-store orders are newer than that). *Done when:* dev store connects. | **M-1.1** Login: email + password and Google. *Done when:* sign up, log out, log in. |
 | 4 | ✅ **S-1.2** Test data loader, **small**: a dev store accepts only ~5 new orders per minute, so load a few dozen products (Hebrew names, ₪ prices, seasonal products) and a few hundred orders — enough for screens and demos. **The ML trains on the public dataset directly, not through Shopify.** *Done when:* dev store has realistic products, stock and orders. | **M-1.2** Invite members (same permissions). *Done when:* an invited member sees the same store. |
 | 5 | **S-1.3** History sync: 12 months of products, orders, prices (60 days until `read_all_orders` is approved); raw first, then cleaned; Decimal money; VAT as dated setting. *Done when:* totals match Shopify's own reports. | **M-1.3** Statistics screen: what sold, products, stock (Hebrew RTL). *Done when:* numbers match Shopify for the dev store. |
 | 6 | **S-1.4** Webhooks (verified) + hourly catch-up. **Stock history:** Shopify keeps no past stock levels, so subscribe to `inventory_levels/update` from day one and save a daily stock snapshot per product. *Done when:* a new order appears within minutes; nothing lost if a webhook fails; stock changes are saved. | **M-1.4** Purchase costs: from the store's cost field, else manual + CSV; cost history; products without cost clearly marked. *Done when:* 50 costs entered in under 10 minutes. |
 | 7 | Buffer | Buffer |
 
-**Both, Week 7 — decide how the 5 beta stores install the app** (ADR). Custom distribution installs on **one store only** (and, from 20 Nov 2026, a custom app on a store outside your organization needs an IP allowlist). Installing on several unrelated stores needs **public distribution (it can stay unlisted) with Shopify app review**. If public: list what the review requires and plan to submit by Week 18, because review takes weeks.
+**Both, Week 7 — decide how the 5 beta stores install the app** (ADR). Custom distribution installs on **one store only** (and, from 20 Nov 2026, a custom app on a store outside your organization needs an IP allowlist). Installing on several unrelated stores needs **public distribution (it can stay unlisted) with Shopify app review**. **Right after choosing, request `read_all_orders`** in the Dev Dashboard (moved here from S-1.1; Shopify asks for the distribution method first). If public: list what the review requires and plan to submit by Week 18, because review takes weeks.
 
 **Gate 1:** dev store connected end to end; statistics correct; costs entered; isolation tests green.
 
@@ -192,7 +192,7 @@ Only if Gates 3–5 passed. In intent §6.1 order, stop when time runs out:
 | Agent-written code nobody understands | Can't explain it in the meeting | Don't merge it until you can |
 | No review before merge → bugs | Things break on `dev` | Tests for money / store / anti-goals are mandatory; fix before new work |
 | Free tiers change | Limits hit | LLM and hosting behind interfaces → swap |
-| Shopify approvals (`read_all_orders`, app review) | Slow | Request `read_all_orders` in Week 3; decide distribution in Week 7; submit review by Week 18 |
+| Shopify approvals (`read_all_orders`, app review) | Slow | Decide distribution and request `read_all_orders` in Week 7 (the request needs the distribution method first); submit review by Week 18 |
 
 ## 5. Change log
 
@@ -200,3 +200,4 @@ Only if Gates 3–5 passed. In intent §6.1 order, stop when time runs out:
 |---|---|---|
 | 2026-12-09 | First plan | Planning interview with the team |
 | 2026-12-09 | Week 1 moved to 13 Dec; exam-week rule; `read_all_orders` request (S-1.1); small test-data loader, ML on the dataset directly (S-1.2); stock snapshots from day one (S-1.4); app distribution decided in Week 7, review by Week 18; executor on dev store only until Gate 3; hosting check in Week 10 | Review of the plan by Moataz's Claude + checked against Shopify docs |
+| 2026-12-13 | `read_all_orders` request moved from S-1.1 (Week 3) to the Week 7 distribution decision | The Dev Dashboard accepts the request only after the distribution method is chosen, which cannot be undone; the dev store's orders are all within 60 days, so nothing is lost now |
