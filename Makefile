@@ -5,7 +5,7 @@ API_PORT ?= 8000
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report
+.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report dataset backtest
 
 help: ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -56,3 +56,13 @@ tunnel: ## Open the public HTTPS address to the API (needs NGROK_* in .env)
 
 sales-report: ## Sales totals per month, to compare with Shopify. STORE=aiaxon-dev
 	docker compose run --rm --no-deps api python -m scripts.sales_report $(STORE)
+
+dataset: ## Download the public Online Retail II dataset into ml/data/ (once, 45 MB)
+	@mkdir -p ml/data/online_retail_ii
+	@test -f ml/data/online_retail_ii/online_retail_II.xlsx || { \
+		curl -fL -o ml/data/online_retail_ii/online_retail_ii.zip https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip && \
+		unzip -o ml/data/online_retail_ii/online_retail_ii.zip -d ml/data/online_retail_ii; }
+	@echo "Dataset ready: ml/data/online_retail_ii/"
+
+backtest: ## Score the simple forecasting methods on the dataset -> ml/results/
+	docker compose run --rm --no-deps -v ./ml:/ml api python -m scripts.backtest_simple
