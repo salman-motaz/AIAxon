@@ -1,4 +1,5 @@
-"""Shopify adapter: OAuth authorization code grant for a standalone app.
+"""Shopify adapter: OAuth authorization code grant for a standalone app, and
+reading store data (shopify_data.py).
 
 Docs: shopify.dev/docs/apps/build/authentication-authorization/authenticate-standalone-apps
 New apps must use *expiring* offline tokens: the access token lives 1 hour and
@@ -15,7 +16,8 @@ from urllib.parse import urlencode
 
 import httpx2
 
-from app.platforms.base import AccessGrant, InvalidCallback, PlatformAuthError
+from app.platforms.base import AccessGrant, InvalidCallback, PlatformAuthError, TokenProvider
+from app.platforms.shopify_data import ShopifyReader
 
 # Anchored at both ends, as the docs require: blocks evil.com and a.myshopify.com.evil.com.
 SHOP_PATTERN = re.compile(r"^[a-z0-9][a-z0-9\-]*\.myshopify\.com$")
@@ -36,6 +38,7 @@ class ShopifyPlatform:
         self._client_secret = client_secret
         self._scopes = scopes
         self._transport = transport
+        self._reader = ShopifyReader(transport)
 
     def normalize_store_id(self, raw: str) -> str:
         shop = raw.strip().lower().removeprefix("https://").removeprefix("http://").rstrip("/")
@@ -116,3 +119,17 @@ class ShopifyPlatform:
             refresh_token=data.get("refresh_token"),
             refresh_expires_at=after(data.get("refresh_token_expires_in")),
         )
+
+    # Reading store data: see shopify_data.py.
+
+    async def shop(self, store_id: str, token: TokenProvider):
+        return await self._reader.shop(store_id, token)
+
+    def products(self, store_id: str, token: TokenProvider):
+        return self._reader.products(store_id, token)
+
+    def variants(self, store_id: str, token: TokenProvider):
+        return self._reader.variants(store_id, token)
+
+    def orders(self, store_id: str, token: TokenProvider, since: datetime):
+        return self._reader.orders(store_id, token, since)

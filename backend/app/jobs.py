@@ -1,0 +1,37 @@
+"""Background jobs (ARQ + Redis, ADR-0001).
+
+A job is work that takes too long for a web request, such as copying 12 months
+of a store's history. The API only puts a small message ("sync store X") in a
+queue in Redis; a separate process, the worker (`docker compose` service
+`worker`), takes it and runs it. If the API restarts meanwhile, the job is not lost.
+
+Start the worker: `make up` (it is a compose service). Its logs: `make logs-worker`.
+"""
+
+from collections.abc import AsyncIterator
+from typing import Protocol
+from uuid import UUID
+
+from arq import create_pool
+from arq.connections import RedisSettings
+
+from app.config import get_settings
+
+SYNC_HISTORY = "sync_store_history"  # the job's name = the worker function's name
+
+
+class JobQueue(Protocol):
+    async def enqueue_job(self, function: str, *args, **kwargs): ...
+
+
+async def get_job_queue() -> AsyncIterator[JobQueue]:
+    """FastAPI dependency: a connection to the job queue for one request."""
+    pool = await create_pool(RedisSettings.from_dsn(get_settings().redis_url))
+    try:
+        yield pool
+    finally:
+        await pool.aclose()
+
+
+async def queue_history_sync(queue: JobQueue, store_id: UUID) -> None:
+    await queue.enqueue_job(SYNC_HISTORY, str(store_id))

@@ -13,6 +13,7 @@ dependencies = [
     "alembic",
     "cryptography",
     "httpx2",
+    "arq>=0.28.0",
 ]
 
 [dependency-groups]

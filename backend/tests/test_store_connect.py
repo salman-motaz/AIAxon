@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 from app.config import get_settings
 from app.crypto import TokenCipher
 from app.db import get_engine, sqlalchemy_url
+from app.jobs import SYNC_HISTORY, get_job_queue
 from app.main import app
 from app.platforms import get_platforms
 from app.platforms.base import AccessGrant
@@ -47,8 +48,23 @@ def token_endpoint(request: httpx2.Request) -> httpx2.Response:
     )
 
 
+class FakeQueue:
+    """Records jobs instead of putting them in Redis, where the dev worker would run them."""
+
+    def __init__(self):
+        self.jobs = []
+
+    async def enqueue_job(self, function, *args, **kwargs):
+        self.jobs.append((function, *args))
+
+
 @pytest.fixture
-def client(test_db):
+def queue():
+    return FakeQueue()
+
+
+@pytest.fixture
+def client(test_db, queue):
     settings = get_settings().model_copy(
         update={
             "app_env": "test",
@@ -62,6 +78,7 @@ def client(test_db):
     )
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_platforms] = lambda: {"shopify": platform}
+    app.dependency_overrides[get_job_queue] = lambda: queue
     app.dependency_overrides[get_engine] = lambda: create_async_engine(
         sqlalchemy_url(test_db.app), poolclass=NullPool
     )
@@ -125,6 +142,26 @@ def test_full_connection_saves_store_member_and_encrypted_tokens(client, test_db
 
     for secret in (ACCESS, REFRESH, SECRET, KEY):
         assert secret not in caplog.text
+
+
+def test_connecting_starts_the_history_sync(client, queue):
+    store_id = callback(client, start_connect(client)).json()["store_id"]
+    assert queue.jobs == [(SYNC_HISTORY, store_id)]
+
+
+def test_member_can_start_a_sync_again_and_see_it(client, queue):
+    store_id = callback(client, start_connect(client)).json()["store_id"]
+    response = client.post(f"/stores/{store_id}/sync")
+    assert response.status_code == 202 and response.json() == {"queued": True}
+    assert queue.jobs[-1] == (SYNC_HISTORY, store_id)
+    assert client.get(f"/stores/{store_id}/sync").json() == []  # the worker has not run here
+
+
+def test_a_store_you_are_not_a_member_of_is_not_found(client, queue):
+    someone_elses = "00000000-0000-0000-0000-000000000001"
+    assert client.post(f"/stores/{someone_elses}/sync").status_code == 404
+    assert client.get(f"/stores/{someone_elses}/sync").status_code == 404
+    assert queue.jobs == []
 
 
 def test_state_works_only_once(client):
