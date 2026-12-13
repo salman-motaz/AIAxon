@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # The single account the fake login uses in development and tests.
     dev_account_email: str = "dev@aiaxon.local"
 
+    def public_url(self, path: str) -> str | None:
+        """Full public address of one of our paths, or None when PUBLIC_BASE_URL is unset."""
+        if not self.public_base_url:
+            return None
+        return f"{self.public_base_url.rstrip('/')}{path}"
+
     @field_validator(
         "public_base_url",
         "token_encryption_key",

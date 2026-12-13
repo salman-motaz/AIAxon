@@ -21,6 +21,7 @@ from typing import Any
 import httpx2
 
 from app.platforms.base import (
+    Change,
     OrderData,
     OrderLineData,
     PlatformDataError,
@@ -41,74 +42,127 @@ MONEY = "{ shopMoney { amount } }"
 
 SHOP_QUERY = "{ shop { name currencyCode ianaTimezone taxesIncluded } }"
 
-PRODUCTS_QUERY = """
-query Products($after: String) {
-  products(first: 100, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes { id title productType vendor status tags createdAt updatedAt }
-  }
-}"""
+# The fields we read of each object, shared by the list and the single-object queries.
+PRODUCT_FIELDS = "id title productType vendor status tags createdAt updatedAt"
 
-VARIANTS_QUERY = """
-query Variants($after: String) {
-  productVariants(first: 100, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      id title sku price compareAtPrice
-      product { id }
-      inventoryItem {
-        id tracked
-        inventoryLevels(first: 20) {
-          pageInfo { hasNextPage }
-          nodes {
-            location { id name }
-            quantities(names: ["available", "on_hand"]) { name quantity }
-          }
-        }
+VARIANT_FIELDS = """
+  id title sku price compareAtPrice
+  product { id }
+  inventoryItem {
+    id tracked
+    inventoryLevels(first: 20) {
+      pageInfo { hasNextPage }
+      nodes {
+        location { id name }
+        quantities(names: ["available", "on_hand"]) { name quantity }
       }
     }
-  }
-}"""
+  }"""
+
+ORDER_FIELDS = f"""
+  id name processedAt createdAt updatedAt cancelledAt
+  currencyCode taxesIncluded test displayFinancialStatus
+  subtotalPriceSet {MONEY} totalDiscountsSet {MONEY} totalShippingPriceSet {MONEY}
+  totalTaxSet {MONEY} totalPriceSet {MONEY} totalRefundedSet {MONEY}
+  shippingLines(first: 10) {{
+    pageInfo {{ hasNextPage }}
+    nodes {{ taxLines {{ priceSet {MONEY} }} }}
+  }}
+  lineItems(first: 100) {{
+    pageInfo {{ hasNextPage }}
+    nodes {{
+      id title sku quantity
+      variant {{ id }}
+      product {{ id }}
+      originalUnitPriceSet {MONEY}
+      totalDiscountSet {MONEY}
+      taxLines {{ rate priceSet {MONEY} }}
+    }}
+  }}
+  refunds(first: 20) {{
+    id createdAt
+    refundLineItems(first: 100) {{
+      pageInfo {{ hasNextPage }}
+      nodes {{
+        id quantity
+        lineItem {{ id }}
+        subtotalSet {MONEY}
+        totalTaxSet {MONEY}
+      }}
+    }}
+  }}"""
+
+PRODUCTS_QUERY = f"""
+query Products($after: String) {{
+  products(first: 100, after: $after) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ {PRODUCT_FIELDS} }}
+  }}
+}}"""
+
+VARIANTS_QUERY = f"""
+query Variants($after: String) {{
+  productVariants(first: 100, after: $after) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ {VARIANT_FIELDS} }}
+  }}
+}}"""
 
 ORDERS_QUERY = f"""
-query Orders($after: String, $search: String) {{
-  orders(first: 25, after: $after, query: $search, sortKey: PROCESSED_AT) {{
+query Orders($after: String, $search: String, $sort: OrderSortKeys) {{
+  orders(first: 25, after: $after, query: $search, sortKey: $sort) {{
     pageInfo {{ hasNextPage endCursor }}
-    nodes {{
-      id name processedAt createdAt updatedAt cancelledAt
-      currencyCode taxesIncluded test displayFinancialStatus
-      subtotalPriceSet {MONEY} totalDiscountsSet {MONEY} totalShippingPriceSet {MONEY}
-      totalTaxSet {MONEY} totalPriceSet {MONEY} totalRefundedSet {MONEY}
-      shippingLines(first: 10) {{
-        pageInfo {{ hasNextPage }}
-        nodes {{ taxLines {{ priceSet {MONEY} }} }}
-      }}
-      lineItems(first: 100) {{
-        pageInfo {{ hasNextPage }}
-        nodes {{
-          id title sku quantity
-          variant {{ id }}
-          product {{ id }}
-          originalUnitPriceSet {MONEY}
-          totalDiscountSet {MONEY}
-          taxLines {{ rate priceSet {MONEY} }}
-        }}
-      }}
-      refunds(first: 20) {{
-        id createdAt
-        refundLineItems(first: 100) {{
-          pageInfo {{ hasNextPage }}
-          nodes {{
-            id quantity
-            lineItem {{ id }}
-            subtotalSet {MONEY}
-            totalTaxSet {MONEY}
-          }}
-        }}
-      }}
+    nodes {{ {ORDER_FIELDS} }}
+  }}
+}}"""
+
+# One object, after a webhook said it changed. null = it no longer exists.
+ORDER_QUERY = f"query Order($id: ID!) {{ order(id: $id) {{ {ORDER_FIELDS} }} }}"
+
+PRODUCT_QUERY = f"""
+query Product($id: ID!) {{
+  product(id: $id) {{
+    {PRODUCT_FIELDS}
+    variants(first: 100) {{
+      pageInfo {{ hasNextPage }}
+      nodes {{ {VARIANT_FIELDS} }}
     }}
   }}
 }}"""
+
+STOCK_QUERY = f"""
+query Stock($id: ID!) {{
+  inventoryItem(id: $id) {{ variant {{ {VARIANT_FIELDS} }} }}
+}}"""
+
+WEBHOOKS_QUERY = """
+query Webhooks($after: String) {
+  webhookSubscriptions(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id topic uri }
+  }
+}"""
+
+WEBHOOK_CREATE = """
+mutation Subscribe($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {
+  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) {
+    webhookSubscription { id }
+    userErrors { field message }
+  }
+}"""
+
+# What we subscribe to, and the only fields we want in each webhook. Ids are enough:
+# the worker reads the object again with the queries above. Asking for nothing else
+# keeps customer data (names, emails, addresses in orders) out of our system.
+WEBHOOK_TOPICS = {
+    "ORDERS_CREATE": ["id", "admin_graphql_api_id", "updated_at"],
+    "ORDERS_UPDATED": ["id", "admin_graphql_api_id", "updated_at"],  # also refunds, cancels
+    "PRODUCTS_CREATE": ["id", "admin_graphql_api_id", "updated_at"],
+    "PRODUCTS_UPDATE": ["id", "admin_graphql_api_id", "updated_at"],
+    "PRODUCTS_DELETE": ["id"],
+    "INVENTORY_LEVELS_UPDATE": ["inventory_item_id", "location_id", "available", "updated_at"],
+    "APP_UNINSTALLED": ["id"],
+}
 
 
 # ---- Turning Shopify's answer into our shapes (pure functions, tested alone) ----
@@ -247,9 +301,22 @@ def parse_order(node: dict) -> OrderData:
     )
 
 
-def search_since(since: datetime) -> str:
-    """Shopify search syntax: orders whose sale happened at or after `since`."""
-    return f"processed_at:>='{since.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}'"
+def search_since(since: datetime, field: str = "processed_at") -> str:
+    """Shopify search syntax: processed_at (sale date) or updated_at (last change) >= since."""
+    return f"{field}:>='{since.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}'"
+
+
+def webhook_change(topic: str, payload: dict) -> Change | None:
+    """What a webhook tells us changed, in platform-neutral terms. None = not ours."""
+    if topic.startswith("orders/"):
+        return Change("order", payload["admin_graphql_api_id"])
+    if topic.startswith("products/"):
+        return Change("product", f"gid://shopify/Product/{payload['id']}")
+    if topic == "inventory_levels/update":
+        return Change("stock", f"gid://shopify/InventoryItem/{payload['inventory_item_id']}")
+    if topic == "app/uninstalled":
+        return Change("uninstalled", None)
+    return None
 
 
 # ---- Talking to Shopify --------------------------------------------------------
@@ -336,8 +403,58 @@ class ShopifyReader:
             yield RawRecord("variant", node["id"], node), parse_variant(node)
 
     async def orders(
-        self, store_id: str, token: TokenProvider, since: datetime
+        self, store_id: str, token: TokenProvider, since: datetime, changed: bool = False
     ) -> AsyncIterator[tuple[RawRecord, OrderData]]:
-        variables = {"search": search_since(since)}
+        """Orders sold since `since`, or (changed=True) changed since `since`, oldest first."""
+        field, sort = ("updated_at", "UPDATED_AT") if changed else ("processed_at", "PROCESSED_AT")
+        variables = {"search": search_since(since, field), "sort": sort}
         async for node in self.pages(store_id, token, ORDERS_QUERY, "orders", variables):
             yield RawRecord("order", node["id"], node), parse_order(node)
+
+    async def order(
+        self, store_id: str, token: TokenProvider, order_id: str
+    ) -> tuple[RawRecord, OrderData] | None:
+        node = (await self.query(store_id, token, ORDER_QUERY, {"id": order_id}))["order"]
+        return (RawRecord("order", node["id"], node), parse_order(node)) if node else None
+
+    async def product(
+        self, store_id: str, token: TokenProvider, product_id: str
+    ) -> tuple[RawRecord, ProductData, list[tuple[RawRecord, VariantData]]] | None:
+        node = (await self.query(store_id, token, PRODUCT_QUERY, {"id": product_id}))["product"]
+        if node is None:
+            return None  # deleted
+        ensure_complete(node["variants"], f"variants of product {node['id']}")
+        variants = [
+            (RawRecord("variant", v["id"], v), parse_variant(v)) for v in node["variants"]["nodes"]
+        ]
+        product_node = {k: v for k, v in node.items() if k != "variants"}
+        return RawRecord("product", node["id"], product_node), parse_product(node), variants
+
+    async def stock(
+        self, store_id: str, token: TokenProvider, inventory_item_id: str
+    ) -> tuple[RawRecord, VariantData] | None:
+        data = await self.query(store_id, token, STOCK_QUERY, {"id": inventory_item_id})
+        variant = (data["inventoryItem"] or {}).get("variant")
+        return (
+            (RawRecord("variant", variant["id"], variant), parse_variant(variant))
+            if variant
+            else None
+        )
+
+    async def ensure_webhooks(self, store_id: str, token: TokenProvider, uri: str) -> list[str]:
+        """Subscribe to every topic in WEBHOOK_TOPICS at `uri`, once. Returns those added."""
+        existing = {
+            (node["topic"], node["uri"])
+            async for node in self.pages(store_id, token, WEBHOOKS_QUERY, "webhookSubscriptions")
+        }
+        added = []
+        for topic, fields in WEBHOOK_TOPICS.items():
+            if (topic, uri) in existing:
+                continue
+            sub = {"uri": uri, "format": "JSON", "includeFields": fields}
+            data = await self.query(store_id, token, WEBHOOK_CREATE, {"topic": topic, "sub": sub})
+            errors = data["webhookSubscriptionCreate"]["userErrors"]
+            if errors:
+                raise PlatformDataError(f"webhook {topic}: {errors[0]['message']}")
+            added.append(topic)
+        return added

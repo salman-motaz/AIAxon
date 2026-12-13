@@ -82,6 +82,12 @@ async def save_connected_store(
                     text("INSERT INTO core.store_members (store_id, account_id) VALUES (:s, :a)"),
                     {"s": store_id, "a": account_id},
                 )
+            else:
+                # Reconnecting after the owner removed the app: sync again.
+                await conn.execute(
+                    text("UPDATE core.stores SET disconnected_at = NULL WHERE id = :id"),
+                    {"id": store_id},
+                )
             await save_grant(conn, cipher, store_id, grant)
     except IntegrityError:
         # The unique (platform, platform_store_id) row exists but RLS hides it: another account's.

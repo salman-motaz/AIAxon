@@ -8,78 +8,20 @@ isolation, and the token never lands in the data.
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import httpx2
 import psycopg
 import pytest
-from cryptography.fernet import Fernet
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
-from app.crypto import TokenCipher
-from app.db import sqlalchemy_url
-from app.platforms.base import AccessGrant
-from app.platforms.shopify import ShopifyPlatform
-from app.stores.service import save_connected_store
-from app.sync.history import SyncAlreadyRunning, start_run, sync_history
+from app.sync.runs import SyncAlreadyRunning, start_run
 from tests import shopify_fixtures as fx
 
-KEY = Fernet.generate_key().decode()
-TOKEN = "shpat_TOP_SECRET_SYNC"
+TOKEN = fx.TOKEN
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
 
 
-def catalog_and_orders():
-    products = [fx.product(1, "מטריה"), fx.product(2, "חולצת קיץ")]
-    variants = [fx.variant(10, 1, "59.90"), fx.variant(20, 2, "39.90")]
-    orders = [
-        fx.order(
-            1001, "2025-12-20T10:00:00Z", [fx.line(1, 10, "59.9", 2, "18.27")], "119.8", "18.27"
-        ),
-        fx.order(
-            1002,
-            "2026-03-01T10:00:00Z",
-            [fx.line(2, 20, "39.9", 1, "6.09")],
-            "69.9",
-            "10.67",
-            shipping="30.0",
-            shipping_tax="4.58",
-            refunds=[fx.refund(5, 2, 1, "39.9", "6.09", "2026-03-05T09:00:00Z")],
-            refunded="39.9",
-        ),
-        fx.order(
-            1003,
-            "2026-06-01T10:00:00Z",
-            [fx.line(3, 10, "59.9", 1, "9.14")],
-            "59.9",
-            "9.14",
-            test=True,
-        ),
-    ]
-    return products, variants, orders
-
-
 @pytest.fixture
-async def setup(test_db):
-    engine = create_async_engine(sqlalchemy_url(test_db.app), poolclass=NullPool)
-    with psycopg.connect(test_db.admin) as conn:
-        account = conn.execute(
-            "INSERT INTO core.accounts (email) VALUES ('sync@example.com') RETURNING id"
-        ).fetchone()[0]
-    grant = AccessGrant(TOKEN, "read_orders", NOW + timedelta(days=3650))
-    cipher = TokenCipher(KEY)
-    store_id = await save_connected_store(
-        engine, cipher, account, "shopify", "aiaxon-dev.myshopify.com", grant
-    )
-    shopify = fx.FakeShopify(*catalog_and_orders())
-    platform = ShopifyPlatform("id", "secret", "", httpx2.MockTransport(shopify.handler))
-
-    async def run(now=NOW):
-        return await sync_history(store_id, engine, cipher, platform, now=now)
-
-    yield store_id, shopify, run, engine
-    await engine.dispose()
-    with psycopg.connect(test_db.admin) as conn:
-        conn.execute("TRUNCATE core.stores, core.accounts CASCADE")
+async def setup(fake_store):
+    s = fake_store
+    return s.store_id, s.shopify, s.run, s.engine
 
 
 def query(test_db, sql, *params):

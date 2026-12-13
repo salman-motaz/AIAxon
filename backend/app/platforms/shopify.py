@@ -6,8 +6,10 @@ New apps must use *expiring* offline tokens: the access token lives 1 hour and
 comes with a refresh token (90 days). Every refresh returns a new pair.
 """
 
+import base64
 import hashlib
 import hmac
+import json
 import re
 import time
 from collections.abc import Mapping
@@ -16,8 +18,16 @@ from urllib.parse import urlencode
 
 import httpx2
 
-from app.platforms.base import AccessGrant, InvalidCallback, PlatformAuthError, TokenProvider
-from app.platforms.shopify_data import ShopifyReader
+from app.platforms.base import (
+    AccessGrant,
+    Change,
+    InvalidCallback,
+    InvalidWebhook,
+    PlatformAuthError,
+    TokenProvider,
+    WebhookEvent,
+)
+from app.platforms.shopify_data import ShopifyReader, webhook_change
 
 # Anchored at both ends, as the docs require: blocks evil.com and a.myshopify.com.evil.com.
 SHOP_PATTERN = re.compile(r"^[a-z0-9][a-z0-9\-]*\.myshopify\.com$")
@@ -120,7 +130,34 @@ class ShopifyPlatform:
             refresh_expires_at=after(data.get("refresh_token_expires_in")),
         )
 
-    # Reading store data: see shopify_data.py.
+    # ---- Webhooks ----
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookEvent:
+        """Shopify signs the exact body with our client secret: base64(HMAC-SHA256).
+
+        Must be checked on the raw bytes, before parsing: re-encoded JSON would differ.
+        Docs: shopify.dev/docs/apps/build/webhooks/subscribe/https#step-5-verify-the-webhook
+        """
+        headers = {k.lower(): v for k, v in headers.items()}
+        expected = base64.b64encode(
+            hmac.new(self._client_secret.encode(), body, hashlib.sha256).digest()
+        ).decode()
+        if not hmac.compare_digest(expected, headers.get("x-shopify-hmac-sha256", "")):
+            raise InvalidWebhook("bad hmac")
+        try:
+            shop = self.normalize_store_id(headers["x-shopify-shop-domain"])
+            topic = headers["x-shopify-topic"]
+            # Event-Id is the same on every retry of the same event.
+            key = headers.get("x-shopify-event-id") or headers["x-shopify-webhook-id"]
+            payload = json.loads(body)
+        except (KeyError, ValueError):
+            raise InvalidWebhook("missing header or bad body") from None
+        return WebhookEvent(shop, topic, key, payload)
+
+    def webhook_change(self, event: WebhookEvent) -> Change | None:
+        return webhook_change(event.topic, event.payload)
+
+    # ---- Reading store data: see shopify_data.py. ----
 
     async def shop(self, store_id: str, token: TokenProvider):
         return await self._reader.shop(store_id, token)
@@ -133,3 +170,18 @@ class ShopifyPlatform:
 
     def orders(self, store_id: str, token: TokenProvider, since: datetime):
         return self._reader.orders(store_id, token, since)
+
+    def orders_changed(self, store_id: str, token: TokenProvider, since: datetime):
+        return self._reader.orders(store_id, token, since, changed=True)
+
+    async def order(self, store_id: str, token: TokenProvider, order_id: str):
+        return await self._reader.order(store_id, token, order_id)
+
+    async def product(self, store_id: str, token: TokenProvider, product_id: str):
+        return await self._reader.product(store_id, token, product_id)
+
+    async def stock(self, store_id: str, token: TokenProvider, stock_id: str):
+        return await self._reader.stock(store_id, token, stock_id)
+
+    async def ensure_webhooks(self, store_id: str, token: TokenProvider, url: str):
+        return await self._reader.ensure_webhooks(store_id, token, url)

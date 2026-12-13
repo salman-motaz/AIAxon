@@ -21,6 +21,10 @@ class PlatformAuthError(Exception):
     """The platform refused to give or renew an access token."""
 
 
+class InvalidWebhook(Exception):
+    """A webhook that is not genuinely from the platform (bad signature) or incomplete."""
+
+
 class PlatformDataError(Exception):
     """Reading data from the platform failed. The message never contains a token."""
 
@@ -137,6 +141,24 @@ class OrderData:
     refund_lines: tuple[RefundLineData, ...]
 
 
+@dataclass(frozen=True)
+class WebhookEvent:
+    """A verified webhook, as the platform sent it."""
+
+    platform_store_id: str  # which store it is about, e.g. aiaxon-dev.myshopify.com
+    topic: str  # the platform's name for it, e.g. orders/create
+    delivery_key: str  # same on every retry of the same event: used to save it once
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Change:
+    """What a webhook says changed, in our own words."""
+
+    kind: str  # "order" / "product" / "stock" / "uninstalled"
+    platform_id: str | None  # the object to read again (None for "uninstalled")
+
+
 class StorePlatform(Protocol):
     name: str  # stored in core.stores.platform
 
@@ -171,3 +193,34 @@ class StorePlatform(Protocol):
         self, store_id: str, token: TokenProvider, since: datetime
     ) -> AsyncIterator[tuple[RawRecord, OrderData]]:
         """Orders whose sale happened at or after `since`, oldest first, with lines and returns."""
+
+    def orders_changed(
+        self, store_id: str, token: TokenProvider, since: datetime
+    ) -> AsyncIterator[tuple[RawRecord, OrderData]]:
+        """Orders created or changed (paid, refunded, cancelled ...) at or after `since`."""
+
+    async def order(
+        self, store_id: str, token: TokenProvider, order_id: str
+    ) -> tuple[RawRecord, OrderData] | None:
+        """One order read again; None if it no longer exists."""
+
+    async def product(
+        self, store_id: str, token: TokenProvider, product_id: str
+    ) -> tuple[RawRecord, ProductData, list[tuple[RawRecord, VariantData]]] | None:
+        """One product with its variants; None if it was deleted."""
+
+    async def stock(
+        self, store_id: str, token: TokenProvider, stock_id: str
+    ) -> tuple[RawRecord, VariantData] | None:
+        """The variant whose stock changed, with its stock now."""
+
+    # ---- Webhooks (S-1.4) ----
+
+    def verify_webhook(self, body: bytes, headers: Mapping[str, str]) -> WebhookEvent:
+        """Raise InvalidWebhook unless the platform really sent it (signature on the body)."""
+
+    def webhook_change(self, event: WebhookEvent) -> Change | None:
+        """What changed; None for a topic we don't use."""
+
+    async def ensure_webhooks(self, store_id: str, token: TokenProvider, url: str) -> list[str]:
+        """Subscribe the store to our webhooks at `url` (once). Returns the topics added."""

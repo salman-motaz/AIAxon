@@ -17,7 +17,10 @@ from arq.connections import RedisSettings
 
 from app.config import get_settings
 
-SYNC_HISTORY = "sync_store_history"  # the job's name = the worker function's name
+# A job's name = the name of the worker function that runs it (app/worker.py).
+SYNC_HISTORY = "sync_store_history"
+HANDLE_WEBHOOK = "handle_webhook"
+CATCH_UP = "catch_up_store"
 
 
 class JobQueue(Protocol):
@@ -35,3 +38,12 @@ async def get_job_queue() -> AsyncIterator[JobQueue]:
 
 async def queue_history_sync(queue: JobQueue, store_id: UUID) -> None:
     await queue.enqueue_job(SYNC_HISTORY, str(store_id))
+
+
+async def queue_webhook(queue: JobQueue, store_id: UUID, event_id: UUID) -> None:
+    await queue.enqueue_job(HANDLE_WEBHOOK, str(store_id), str(event_id))
+
+
+async def queue_catch_up(queue: JobQueue, store_id: UUID) -> None:
+    # The job id makes ARQ skip it if this store's catch-up is already queued.
+    await queue.enqueue_job(CATCH_UP, str(store_id), _job_id=f"{CATCH_UP}:{store_id}")
