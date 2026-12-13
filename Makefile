@@ -6,7 +6,7 @@ WEB_PORT ?= 5173
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report web web-test web-lint
+.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store key sales-report web web-test web-lint web-build
 
 help: ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -67,3 +67,6 @@ web-test: ## Run the frontend tests
 
 web-lint: ## Check the frontend with ESLint and the TypeScript compiler
 	docker compose run --rm --no-deps web sh -c "npm ci && npm run lint && npx tsc -b"
+
+web-build: ## Build the frontend for production (checks it compiles)
+	docker compose run --rm --no-deps web sh -c "npm ci && npm run build"
