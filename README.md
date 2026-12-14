@@ -171,7 +171,7 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/webhooks/     receiving webhooks (signature check, saved once)
   app/money/        money rules (VAT by date)
   app/sales/        sales figures (pure calculations)
-  app/forecast/     demand forecasting: simple methods, WAPE backtest
+  app/forecast/     demand forecasting: simple methods, WAPE backtest, the model, the nightly job
   app/jobs.py       job queue; app/worker.py runs the jobs
   migrations/       Alembic database migrations
   scripts/          dev tools: seed the dev store, sales report, dataset backtest
