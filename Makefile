@@ -6,7 +6,7 @@ WEB_PORT ?= 5173
 # Passed to the seed script by name only, so secrets never appear in a command line.
 export DEV_STORE DEV_STORE_CLIENT_ID DEV_STORE_CLIENT_SECRET
 
-.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store seed-decisions key sales-report dataset backtest web web-test web-lint web-build
+.PHONY: help up down logs logs-worker test fmt lint migrate psql tunnel seed-store seed-decisions key sales-report dataset backtest backtest-model web web-test web-lint web-build
 
 help: ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -70,6 +70,9 @@ dataset: ## Download the public Online Retail II dataset into ml/data/ (once, 45
 
 backtest: ## Score the simple forecasting methods on the dataset -> ml/results/
 	docker compose run --rm --no-deps -v ./ml:/ml api python -m scripts.backtest_simple
+
+backtest-model: ## Score the forecast model against the simple methods -> ml/results/
+	docker compose run --rm --no-deps -v ./ml:/ml api python -m scripts.backtest_model $(ARGS)
 
 web: ## Start the frontend dev server (Vite, hot reload)
 	docker compose --profile web up -d web

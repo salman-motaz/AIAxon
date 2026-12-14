@@ -46,6 +46,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
 | `make seed-decisions` | Development only: a demo store for the dev account with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
+| `make backtest-model` | Score the demand model on the same windows as the simple methods (about 7 minutes; `ARGS="--windows 1"` for a quick check) |
 | `make dataset` / `make backtest` | Download the public dataset / score the forecasting methods on it (see below) |
 | `make web` | Start the frontend dev server (hot reload), then open `http://localhost:<WEB_PORT>` (default 5173) |
 | `make web-test` | Run the frontend tests |
@@ -137,6 +138,8 @@ make dataset    # once: downloads 45 MB into ml/data/ (not committed)
 make backtest   # about 5 minutes; writes ml/results/simple_methods.md
 ```
 The dataset is cleaned into our own sale lines (`backend/scripts/online_retail.py`) and turned into daily sales with the same code as a real store, closed days and likely stock-outs included. Then the last 12 × 28 days are forecast window by window, each only from the days before it, and scored with WAPE. Code: `app/forecast/simple.py` (the methods) and `app/forecast/backtest.py` (WAPE, windows), both pure and tested.
+
+`make backtest-model` runs the demand model (`app/forecast/model.py`) on the same 12 windows and writes `ml/results/model.md`; its simple-method columns must equal `simple_methods.md`.
 
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.

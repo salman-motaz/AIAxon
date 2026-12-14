@@ -40,3 +40,6 @@ data/
 
 # Seed script progress (local)
 .seed_dev_store_done.txt
+
+# Quick-run output of make backtest-model --windows N
+ml/results/model_quick.md
