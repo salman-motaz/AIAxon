@@ -13,6 +13,11 @@ Jobs:
                       Not after the hourly catch-up: once a night is enough, and
                       training the model is heavy work.
 - forecast_all_stores (cron, every night at 02:30 UTC): queue forecast_store for each store.
+
+catch_up_store and forecast_store are queued with a fixed job id per store, so a second
+one is skipped while the first is waiting or running. ARQ also refuses an id whose
+*result* is still kept (1 hour by default), which skipped every second hourly catch-up.
+Nothing reads job results (the log has the numbers), so WorkerSettings.keep_result = 0.
 """
 
 import logging
@@ -148,4 +153,7 @@ class WorkerSettings:
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     job_timeout = 3 * 3600  # a big store's first sync can take a while
+    # Job ids skip a job only while it waits or runs; no code reads results, and a kept
+    # result would block the next hourly catch-up (also after a worker crash).
+    keep_result = 0
     max_tries = 1  # failures are recorded (sync_runs / webhook_events); the catch-up retries

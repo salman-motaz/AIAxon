@@ -46,10 +46,11 @@ async def queue_webhook(queue: JobQueue, store_id: UUID, event_id: UUID) -> None
 
 
 async def queue_catch_up(queue: JobQueue, store_id: UUID) -> None:
-    # The job id makes ARQ skip it if this store's catch-up is already queued.
+    # The job id makes ARQ skip it while this store's catch-up is waiting or running.
+    # The worker keeps no result for it (app/worker.py); a kept result would also block the id.
     await queue.enqueue_job(CATCH_UP, str(store_id), _job_id=f"{CATCH_UP}:{store_id}")
 
 
 async def queue_forecast(queue: JobQueue, store_id: UUID) -> None:
-    # Same job id rule as the catch-up: one queued forecast per store at a time.
+    # Same job id rule as the catch-up: skipped only while one is waiting or running.
     await queue.enqueue_job(FORECAST, str(store_id), _job_id=f"{FORECAST}:{store_id}")
