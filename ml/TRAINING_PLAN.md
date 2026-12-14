@@ -12,7 +12,7 @@ compared against simple methods, measured with **WAPE**, split by time, 28 days 
 | S-2.1 | Daily sales per product, closed days and likely stock-outs marked | ✅ done |
 | S-2.2 | Simple methods + WAPE + time split: the yardstick | ✅ done: [results/simple_methods.md](results/simple_methods.md) |
 | S-2.3 | The model, compared with the simple methods | ✅ done: [results/model.md](results/model.md) |
-| S-2.4 | Forecast as a background job per store | to do (Week 11) |
+| S-2.4 | Forecast as a background job per store | ✅ done: `app/forecast/job.py` |
 
 ## Data
 
@@ -120,6 +120,18 @@ What this says:
 - No more tuning on the 2011 windows. They are the test; tuning on them would make the
   score dishonest.
 
+## S-2.4: the forecast job
+
+The forecast runs as a background job per store (`forecast_store` in `app/worker.py`): every
+night at 02:30 UTC for each connected store, and once after a store's first sync. The hourly
+catch-up does not retrain. The job writes 28 days per product variant to `mart.forecasts`,
+each row with its `method` and `reason`. The rules in `app/forecast/job.py`, in order: under
+455 days of store history → the 28-day average (`little_store_history`); `USE_MODEL` is off,
+which is the current setting → the 28-day average (`model_not_better`); the model cannot be
+trained → the 28-day average (`little_store_history`); a product with under 7 days of history
+→ the 28-day average (`little_product_history`); otherwise the model, with no reason. The 7
+days is a choice, not measured.
+
 ## Decided for S-2.3
 
 - Features: `mean_7`, `mean_28`, `mean_91`, `usable_share_28`, `age_days`, `ly_same`,
@@ -139,3 +151,9 @@ What this says:
 - Use the model for young products only (the lead above), once a validation period exists.
 - The 455-day store minimum was read off the 2011 test windows (402 and 430 days lost,
   458+ mostly won). Check it on a separate validation period before `USE_MODEL` is switched on.
+- No usable day in the last 28 days: the 28-day average is 0, which means unknown, not zero
+  demand. Before type 1 (S-3.2) reads `mart.forecasts`: fall back to a longer period, or mark
+  it (a new reason value needs a migration: the CHECK lists the values).
+- When `USE_MODEL` is switched on: read the data in one store session, train with no session
+  open, write in a second session, and limit how many forecast jobs train at once (training
+  holds all CPU cores, about 5 to 17 seconds per store on this dataset).

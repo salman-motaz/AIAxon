@@ -21,6 +21,7 @@ from app.config import get_settings
 SYNC_HISTORY = "sync_store_history"
 HANDLE_WEBHOOK = "handle_webhook"
 CATCH_UP = "catch_up_store"
+FORECAST = "forecast_store"
 
 
 class JobQueue(Protocol):
@@ -47,3 +48,8 @@ async def queue_webhook(queue: JobQueue, store_id: UUID, event_id: UUID) -> None
 async def queue_catch_up(queue: JobQueue, store_id: UUID) -> None:
     # The job id makes ARQ skip it if this store's catch-up is already queued.
     await queue.enqueue_job(CATCH_UP, str(store_id), _job_id=f"{CATCH_UP}:{store_id}")
+
+
+async def queue_forecast(queue: JobQueue, store_id: UUID) -> None:
+    # Same job id rule as the catch-up: one queued forecast per store at a time.
+    await queue.enqueue_job(FORECAST, str(store_id), _job_id=f"{FORECAST}:{store_id}")

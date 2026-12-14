@@ -125,3 +125,53 @@ def test_every_table_with_store_data_has_rls(test_db):
     assert missing == [], (
         f"tables with store data but without enabled + forced RLS and a policy: {missing}"
     )
+
+
+def test_store_a_cannot_read_store_b_forecasts(test_db, two_stores):
+    """mart.forecasts (S-2.4): each store sees only the forecasts of its own variants."""
+    with psycopg.connect(test_db.admin) as conn:  # owner: one product, variant, forecast per store
+        for store, name in ((two_stores.store_a, "a"), (two_stores.store_b, "b")):
+            product = conn.execute(
+                "INSERT INTO core.products (store_id, platform_id, title, status)"
+                " VALUES (%s, %s, 'Umbrella', 'ACTIVE') RETURNING id",
+                (store, f"product-{name}"),
+            ).fetchone()[0]
+            variant = conn.execute(
+                "INSERT INTO core.variants (store_id, product_id, platform_id, title, price,"
+                " tracked) VALUES (%s, %s, %s, 'Default', 59.90, true) RETURNING id",
+                (store, product, f"variant-{name}"),
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO mart.forecasts (store_id, variant_id, product_id, made_on, day,"
+                " units, method, reason)"
+                " VALUES (%s, %s, %s, '2026-12-14', '2026-12-14', 1.5, 'average_28',"
+                " 'model_not_better')",
+                (store, variant, product),
+            )
+    with app_connection(test_db, store_id=two_stores.store_a) as conn:
+        assert ids(conn, "SELECT store_id FROM mart.forecasts") == {two_stores.store_a}
+
+
+def test_store_a_cannot_write_a_forecast_for_store_b(test_db, two_stores):
+    """Same table, write side: an INSERT with store B's store_id is refused."""
+    with psycopg.connect(test_db.admin) as conn:
+        product = conn.execute(
+            "INSERT INTO core.products (store_id, platform_id, title, status)"
+            " VALUES (%s, 'product-w', 'Umbrella', 'ACTIVE') RETURNING id",
+            (two_stores.store_b,),
+        ).fetchone()[0]
+        variant = conn.execute(
+            "INSERT INTO core.variants (store_id, product_id, platform_id, title, price,"
+            " tracked) VALUES (%s, %s, 'variant-w', 'Default', 59.90, true) RETURNING id",
+            (two_stores.store_b, product),
+        ).fetchone()[0]
+    with app_connection(test_db, store_id=two_stores.store_a) as conn:
+        with pytest.raises(InsufficientPrivilege, match="row-level security"):
+            conn.execute(
+                "INSERT INTO mart.forecasts (store_id, variant_id, product_id, made_on, day,"
+                " units, method, reason)"
+                " VALUES (%s, %s, %s, '2026-12-14', '2026-12-14', 1.5, 'average_28',"
+                " 'model_not_better')",
+                (two_stores.store_b, variant, product),
+            )
+        conn.rollback()

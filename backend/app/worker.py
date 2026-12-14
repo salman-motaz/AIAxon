@@ -3,11 +3,16 @@
 Run with: arq app.worker.WorkerSettings  (the `worker` service in docker-compose.yml)
 
 Jobs:
-- sync_store_history: first full copy of a store (after it connects), then daily sales.
+- sync_store_history: first full copy of a store (after it connects), then daily sales,
+                      then queues its first forecast.
 - handle_webhook:     apply one saved webhook event (seconds after the change).
 - catch_up_store:     hourly safety net for one store: re-read what changed, then
                       rebuild its daily sales (mart.daily_sales).
 - catch_up_all_stores (cron, every hour at :05): queue catch_up_store for each store.
+- forecast_store:     rebuild one store's 28-day demand forecast (mart.forecasts).
+                      Not after the hourly catch-up: once a night is enough, and
+                      training the model is heavy work.
+- forecast_all_stores (cron, every night at 02:30 UTC): queue forecast_store for each store.
 """
 
 import logging
@@ -20,7 +25,15 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.crypto import get_cipher
 from app.db import get_engine, store_session
-from app.jobs import CATCH_UP, HANDLE_WEBHOOK, SYNC_HISTORY, queue_catch_up
+from app.forecast.job import rebuild_forecasts
+from app.jobs import (
+    CATCH_UP,
+    FORECAST,
+    HANDLE_WEBHOOK,
+    SYNC_HISTORY,
+    queue_catch_up,
+    queue_forecast,
+)
 from app.platforms import get_platforms
 from app.platforms.base import StorePlatform
 from app.sales.daily_job import rebuild_daily_sales
@@ -58,6 +71,7 @@ async def sync_store_history(ctx: dict, store_id: str) -> dict:
         log.info("history sync: store %s is already syncing", store)
         return {"skipped": "already_running"}
     counts["daily_sales_rows"] = await rebuild_daily_sales(store, get_engine())
+    await queue_forecast(ctx["redis"], store)  # its own job: the forecast needs the daily sales
     log.info("history sync: store %s done %s", store, counts)
     return counts
 
@@ -99,17 +113,39 @@ async def catch_up_all_stores(ctx: dict) -> int:
     return len(stores)
 
 
-# The API queues jobs by these names.
-assert [f.__name__ for f in (sync_store_history, handle_webhook, catch_up_store)] == [
+# The queued job around app.forecast.job.rebuild_forecasts (not its pure forecast_store).
+async def forecast_store(ctx: dict, store_id: str) -> dict:
+    rows = await rebuild_forecasts(UUID(store_id), get_engine())
+    log.info("forecast: store %s done, %s rows", store_id, rows)
+    return {"forecast_rows": rows}
+
+
+async def forecast_all_stores(ctx: dict) -> int:
+    """Nightly: one forecast job per connected store, after the day's sales are complete."""
+    async with get_engine().connect() as conn:
+        stores = (await conn.execute(text("SELECT core.connected_store_ids()"))).scalars().all()
+    for store in stores:
+        await queue_forecast(ctx["redis"], store)
+    return len(stores)
+
+
+# The API and the cron jobs queue jobs by these names.
+assert [
+    f.__name__ for f in (sync_store_history, handle_webhook, catch_up_store, forecast_store)
+] == [
     SYNC_HISTORY,
     HANDLE_WEBHOOK,
     CATCH_UP,
+    FORECAST,
 ]
 
 
 class WorkerSettings:
-    functions = [sync_store_history, handle_webhook, catch_up_store]
-    cron_jobs = [cron(catch_up_all_stores, minute=5)]  # every hour at :05 (UTC)
+    functions = [sync_store_history, handle_webhook, catch_up_store, forecast_store]
+    cron_jobs = [
+        cron(catch_up_all_stores, minute=5),  # every hour at :05 (UTC)
+        cron(forecast_all_stores, hour=2, minute=30),  # every night at 02:30 UTC
+    ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     job_timeout = 3 * 3600  # a big store's first sync can take a while
     max_tries = 1  # failures are recorded (sync_runs / webhook_events); the catch-up retries
