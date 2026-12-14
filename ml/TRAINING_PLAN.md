@@ -11,7 +11,8 @@ compared against simple methods, measured with **WAPE**, split by time, 28 days 
 |---|---|---|
 | S-2.1 | Daily sales per product, closed days and likely stock-outs marked | ✅ done |
 | S-2.2 | Simple methods + WAPE + time split: the yardstick | ✅ done: [results/simple_methods.md](results/simple_methods.md) |
-| S-2.3 | The model, compared with the simple methods | to do (Week 10) |
+| S-2.3 | The model, compared with the simple methods | ✅ done: [results/model.md](results/model.md) |
+| S-2.4 | Forecast as a background job per store | to do (Week 11) |
 
 ## Data
 
@@ -66,6 +67,7 @@ What this says:
 - **4-week totals are far better** (59%): over four weeks the lumps even out.
 - **For S-2.3:** the model is worth using only if it beats **59.0%** (4-week) and **115.4%**
   (daily) on the same windows. If not, we report it and use the 28-day average (plan §risks).
+  Result: it did not; see "S-2.3 results" below.
 
 ## Found while measuring
 
@@ -74,10 +76,66 @@ What this says:
   (a bulk order of 24 is one event): 0.25% of days, mostly long gaps. The dev store, with
   1–2 units per order, is unchanged (still no false marks).
 
-## Open for S-2.3
+## S-2.3 results: the model
 
-- Features: weekday, week of year, recent sales (7/28/91 days), price, days since launch.
-- Known closed weekdays (this shop never trades on Saturday): the forecast for them should be 0.
-- Products with little history: start from the 28-day average, or from similar products?
-- Lumpy demand: Poisson loss on daily units, or forecast the 4-week total directly?
-- One model per store: training time per store, and how often to retrain.
+Same 12 windows, products and days as S-2.2 (53,685 product-windows, 4.8 million units),
+so the numbers compare directly. Full table: [results/model.md](results/model.md).
+
+| Method | WAPE daily | WAPE 4-week |
+|---|---:|---:|
+| 28-day average | 115.4% | **59.0%** |
+| Last season (same days 52 weeks earlier) | 163.6% | 91.8% |
+| Demand model | 118.6% | 59.7% |
+
+**Verdict: the model does not beat the 28-day average.** 4-week: 59.7% against 59.0%,
+0.7 points worse. Daily: 118.6% against 115.4%, 3.2 points worse. It is far better than
+last season (59.7% against 91.8%), but that was never the bar.
+
+What this says:
+- **Window by window (4-week), the model wins 6 of 12 and loses 6.** It wins the windows
+  starting 4 Mar, 29 Apr, 27 May, 24 Jun, 19 Aug and 14 Oct. It loses the others.
+- **It loses badly at the start:** 7 Jan window 110.6% against 77.9% (32.7 points worse),
+  4 Feb window 85.0% against 74.7% (10.3 points worse). There it had only about 13–14 months
+  of data to learn from. A real store gives us even less at first (we sync 12 months, intent §7),
+  so this is the case that matters most, and it is where the model is weakest.
+- **Young products (under 91 days) are where it helps:** 4-week 59.3% → 51.2%, 8.1 points
+  better (daily 114.0% → 104.4%, 9.6 points better). Older products: 59.0% → 60.6%,
+  1.6 points worse (daily 115.6% → 120.1%, 4.5 points worse).
+- **Training time:** 5 to 17 seconds per window, 88 seconds for all 12 (1,119,114 to
+  1,312,382 training rows per window). Cheap enough to retrain every day on this dataset;
+  not yet timed on a real store.
+- The settings are fixed (listed in results/model.md), not tuned on these windows.
+
+### What this means for S-2.4
+
+- The job uses the **28-day average for every store for now**. One switch,
+  `USE_MODEL = False`, reason `model_not_better` (plan §4 risk: use the better method).
+- The model code stays, tested, behind that switch.
+- When the switch is on: the model needs at least 455 days (65 weeks) of store history,
+  because it lost badly with 13–14 months. Products with less than 7 days of history use
+  the 28-day average. This 7 is a choice, **not measured**.
+- The 455 was read off these same test windows (402 and 430 days of history lost, 458 and
+  more mostly won). So it is a lead to check on a separate validation period before
+  `USE_MODEL` is switched on, not a measured result.
+- No more tuning on the 2011 windows. They are the test; tuning on them would make the
+  score dishonest.
+
+## Decided for S-2.3
+
+- Features: `mean_7`, `mean_28`, `mean_91`, `usable_share_28`, `age_days`, `ly_same`,
+  `ly_before`, `store_mean_28`, `store_ly_ratio`, `weekday`, `week_of_year`, `horizon_day`.
+- Closed weekdays: the forecast for them is 0.
+- Young products, when the model is switched on: the model is better for them (see above),
+  so it is not replaced by the average for them, except under 7 days of history.
+- Lumpy demand: daily Poisson loss, scored on the 4-week total.
+- When the model is switched on: one model per store, retrained daily.
+
+## Open
+
+- How to make the model beat the 28-day average, for example forecast the 4-week total
+  directly instead of daily Poisson.
+- A validation period separate from the test windows, so tuning is allowed without leaking.
+- Price as a feature: left out, because prices in this data vary with order size.
+- Use the model for young products only (the lead above), once a validation period exists.
+- The 455-day store minimum was read off the 2011 test windows (402 and 430 days lost,
+  458+ mostly won). Check it on a separate validation period before `USE_MODEL` is switched on.
