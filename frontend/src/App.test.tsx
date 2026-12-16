@@ -10,8 +10,13 @@ const html = document.documentElement
 
 // Reset language and storage so tests do not affect each other.
 beforeEach(async () => {
-  // These tests are about language; the decisions screen just gets an empty store list.
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('[]'))))
+  // These tests are about language: someone is logged in, and the decisions screen
+  // just gets an empty store list.
+  const account = JSON.stringify({ id: 'a1', email: 'owner@example.com', display_name: null })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => Promise.resolve(new Response(url === '/api/auth/me' ? account : '[]'))),
+  )
   localStorage.clear()
   await act(() => i18n.changeLanguage('he'))
 })
@@ -25,40 +30,40 @@ function pressed(name: string) {
 }
 
 describe('language switcher', () => {
-  it('renders Hebrew and RTL by default', () => {
+  it('renders Hebrew and RTL by default', async () => {
     render(<App />)
     expect(html).toHaveAttribute('lang', 'he')
     expect(html).toHaveAttribute('dir', 'rtl')
-    expect(screen.getByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
     expect(pressed('עברית')).toBe('true')
   })
 
-  it('switches to Arabic (RTL)', () => {
+  it('switches to Arabic (RTL)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'العربية' }))
-    expect(screen.getByRole('heading', { name: ar.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: ar.decisions.title })).toBeInTheDocument()
     expect(html).toHaveAttribute('dir', 'rtl')
     expect(html).toHaveAttribute('lang', 'ar')
     expect(pressed('العربية')).toBe('true')
     expect(pressed('עברית')).toBe('false')
   })
 
-  it('switches to English (LTR)', () => {
+  it('switches to English (LTR)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
-    expect(screen.getByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
     expect(html).toHaveAttribute('dir', 'ltr')
     expect(html).toHaveAttribute('lang', 'en')
     expect(pressed('English')).toBe('true')
   })
 
-  it('switches back to Hebrew (RTL)', () => {
+  it('switches back to Hebrew (RTL)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
     fireEvent.click(screen.getByRole('button', { name: 'עברית' }))
     expect(html).toHaveAttribute('dir', 'rtl')
     expect(html).toHaveAttribute('lang', 'he')
-    expect(screen.getByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
   })
 
   it('saves the chosen language', () => {
@@ -108,14 +113,14 @@ describe('blocked storage', () => {
     expect(html).toHaveAttribute('dir', 'rtl')
   })
 
-  it('still switches language when saving to storage throws', () => {
+  it('still switches language when saving to storage throws', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked')
     })
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
     expect(html).toHaveAttribute('lang', 'en')
-    expect(screen.getByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
   })
 })
 

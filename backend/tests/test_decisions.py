@@ -1,7 +1,8 @@
 """Decisions (F-0.7): the owner sees decisions and approves or rejects them.
 
-Real database (aiaxon_test). The fake login (app/auth.py) is set to Alice's
-email, so every API call here is made by Alice, a member of store A only.
+Real database (aiaxon_test). The client is logged in as Alice (a real session,
+see `log_in` in conftest.py), so every API call here is made by Alice, a member
+of store A only.
 """
 
 import json
@@ -15,7 +16,6 @@ from psycopg.errors import CheckViolation, InsufficientPrivilege
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.config import get_settings
 from app.db import get_engine, sqlalchemy_url
 from app.main import app
 from tests.test_store_isolation import app_connection
@@ -30,16 +30,13 @@ PROFIT_NUMBERS = [
 
 
 @pytest.fixture
-def client(test_db, two_stores):
-    """API client logged in (fake login) as Alice, member of store A."""
-    settings = get_settings().model_copy(
-        update={"app_env": "test", "dev_account_email": "alice@example.com"}
-    )
-    app.dependency_overrides[get_settings] = lambda: settings
+def client(test_db, two_stores, log_in):
+    """API client logged in as Alice, member of store A."""
     app.dependency_overrides[get_engine] = lambda: create_async_engine(
         sqlalchemy_url(test_db.app), poolclass=NullPool
     )
     with TestClient(app) as test_client:
+        log_in(test_client, two_stores.alice)
         yield test_client
     app.dependency_overrides.clear()
 

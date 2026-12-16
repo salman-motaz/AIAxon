@@ -44,7 +44,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make fmt` | Format the code and fix simple lint issues |
 | `make lint` | Check format and lint without changing anything (what CI runs) |
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
-| `make seed-decisions` | Development only: a demo store for the dev account with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
+| `make seed-decisions` | Development only: a demo store for the dev account (sign up on the website with `dev@aiaxon.local` first) with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 | `make backtest-model` | Score the demand model on the same windows as the simple methods (about 7 minutes; `ARGS="--windows 1"` for a quick check) |
 | `make dataset` / `make backtest` | Download the public dataset / score the forecasting methods on it (see below) |
@@ -55,7 +55,7 @@ The first `make up` downloads images and installs packages (a few minutes). When
 
 #### Frontend
 - The website is in `frontend/` (React + TypeScript + Vite). Run it with `make web` and open `http://localhost:<WEB_PORT>` (default 5173).
-- The decisions screen loads data from the API, so run `make up` (and `make seed-decisions` for demo data) before `make web`. Vite forwards `/api/...` to the `api` container (`frontend/vite.config.ts`). For now the screen shows the first store of the dev account; a store picker comes later.
+- The website opens on a login screen. The decisions screen loads data from the API, so run `make up` before `make web`. For demo data: sign up on the website with `dev@aiaxon.local`, then run `make seed-decisions`. Vite forwards `/api/...` to the `api` container (`frontend/vite.config.ts`). For now the screen shows the first store of the account; a store picker comes later.
 - Translations are in `frontend/src/i18n/locales/` (`he.json`, `ar.json`, `en.json`). Hebrew is the default.
 - Never hard-code UI text in a component. Add the key to **all three** files; a test fails if they differ.
 - Use `ms-`/`me-`/`ps-`/`pe-`/`text-start` classes, not `ml-`/`mr-`/`pl-`/`pr-`/`text-left`, so the layout mirrors in right-to-left languages (Hebrew, Arabic).
@@ -101,11 +101,26 @@ One-time setup:
 3. Shopify **Dev Dashboard** → app **`AIAxon`** (not "Dev Tools"): App URL = your `PUBLIC_BASE_URL`, **Embed app in Shopify admin: off**, Allowed redirection URL = `<PUBLIC_BASE_URL>/stores/callback/shopify`, scopes `read_products,read_inventory,read_locations,read_orders`, protected customer data **Level 1 only**. Release.
 4. Copy its Client ID / secret into `.env` as `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET`, then `make up` and `make tunnel`.
 5. Turn on **two-step authentication** on your Shopify account (accounts.shopify.com → Security). Without it Shopify answers "[TFA] Unauthorized Access" when you approve.
-6. Open `<PUBLIC_BASE_URL>/stores/connect/shopify?store=aiaxon-dev` in **Chrome** (Safari can show ngrok's warning page blank), press **Visit Site**, then approve. You should see `{"connected": true, ...}`.
+6. `make web`, open `http://localhost:<WEB_PORT>` and log in. In the same browser (**Chrome**; Safari can show ngrok's warning page blank), open `http://localhost:<WEB_PORT>/api/stores/connect/shopify?store=aiaxon-dev` (through the website, so your login cookie is sent) and approve in Shopify. Shopify returns to `<PUBLIC_BASE_URL>/stores/callback/shopify` (press **Visit Site** if ngrok asks), which sends you back to the website with `?connect=<id>`; the website finishes the connection as you and shows "The store is connected".
 
 `read_all_orders` is not requested yet: Shopify takes the request only after the app's distribution method is chosen (Week 7). Until then the app reads the last 60 days of orders.
 
-Login does not exist yet (M-1.1): in development every request acts as one fake account (`app/auth.py`); with `APP_ENV=production` it refuses. Shopify access tokens expire after 1 hour; `access_token_for()` renews them with the refresh token (90 days).
+Why two steps: the callback arrives on the ngrok address, where the website's login cookie is not sent, so it cannot tell whose browser came back. It only checks Shopify's signature and the one-time `state`, then parks the result for 5 minutes and sends the browser to the website. The website finishes it with `POST /stores/connect/finish`, and only the account that started the connection can (otherwise someone could start a connection on their own account, send the Shopify link to a store owner, and get that store). Shopify access tokens expire after 1 hour; `access_token_for()` renews them with the refresh token (90 days).
+
+### Login (email + password, Google)
+The owner signs up and logs in on the website. Code: `backend/app/login/` (routes under `/auth`), `backend/app/auth.py` (`current_account_id`: who is asking) and `frontend/src/components/LoginScreen.tsx`.
+
+- **Passwords** are stored only as an **Argon2** hash (`core.accounts.password_hash`). Rules: 8 to 256 characters, nothing else (NIST). Unknown email and wrong password get the same answer, `invalid_credentials`.
+- **Too many attempts:** after 10 wrong passwords for one email in 15 minutes, login for that email answers `too_many_attempts` (counter in Redis).
+- **Sessions:** after login the browser gets the cookie `aiaxon_session` (HttpOnly, SameSite=Lax, 30 days, HTTPS-only in production). The database keeps only the SHA-256 of the token (`core.sessions`), so a copy of the database gives no working sessions. Logout deletes the session.
+- **The browser reaches the API through the website** (`/api/...`, Vite proxy), so the cookie belongs to the website's address, `APP_BASE_URL` (default `http://localhost:<WEB_PORT>`, so it follows `WEB_PORT` by itself).
+- **Google (optional):** without `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` the button is hidden and everything else works. To turn it on (free, with your own Google account):
+  1. <https://console.cloud.google.com> → create a project → **Google Auth Platform** → configure the consent screen (External, Testing; add yourselves as test users).
+  2. **Clients** → create an **OAuth client ID**, type **Web application**, Authorized redirect URI = `<APP_BASE_URL>/api/auth/google/callback` (e.g. `http://localhost:5173/api/auth/google/callback`).
+  3. Copy the Client ID / secret into `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (secret: never commit it), then `make up`.
+  A Google sign-in with the email of an existing account is linked to it; otherwise a new account is created (no password). Google must say the email is verified.
+  Linking **removes the account's password and logs out its other sessions**: sign-up never proves the email, so a password someone else set must not survive. So a person who signed up with a password and later uses Google keeps using Google (until a future "set password" step).
+- **Old dev database:** before M-1.1, the fake login created `dev@aiaxon.local` without a password, so signing up with it answers `email_taken`. Remove it once with `make psql`: `DELETE FROM core.accounts WHERE lower(email) = 'dev@aiaxon.local';` (its demo store stays; `make seed-decisions` links it again after you sign up).
 
 ### Syncing a store's data (background worker)
 Right after a store connects, a **background job** copies its products, variants (price, stock per location) and the **last 12 months of orders** (lines, VAT, discounts, returns). No customer personal data is read. Each object is saved **raw first** (`raw.platform_records`, exactly as Shopify sent it), then in cleaned tables (`core.products`, `core.variants`, `core.variant_prices`, `core.stock_levels`, `core.orders`, `core.order_lines`, `core.refund_lines`). Running it again is safe: nothing is duplicated, and a changed price is kept in `core.variant_prices` with its dates.
@@ -166,6 +181,8 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/config.py     settings from environment variables
   app/db.py         store_session / account_session: the only way to reach store data
   app/platforms/    store-platform interface + Shopify adapter (OAuth, reading data)
+  app/login/        login: passwords, sessions, Google adapter, /auth routes
+  app/auth.py       current_account_id: the account of the session cookie
   app/stores/       connecting a store, its tokens, its API routes
   app/sync/         copying a store's data: full sync, hourly catch-up, webhook events
   app/webhooks/     receiving webhooks (signature check, saved once)

@@ -27,3 +27,26 @@ async def take_state(client: redis.Redis, state: str) -> dict | None:
         return None
     value = await client.getdel(PREFIX + state)
     return json.loads(value) if value else None
+
+
+# ---- After Shopify's callback: a connection waiting for the website to finish it ----
+# The callback arrives on PUBLIC_BASE_URL without the login cookie, so it cannot tell who
+# the browser belongs to. It parks the result here under a new random id and sends the
+# browser to the website, which finishes as the logged-in account (stores/routes.py).
+
+PENDING_TTL_SECONDS = 300
+PENDING_PREFIX = "pending_connect:"
+
+
+async def save_pending(client: redis.Redis, pending: dict) -> str:
+    pending_id = secrets.token_urlsafe(32)
+    await client.set(PENDING_PREFIX + pending_id, json.dumps(pending), ex=PENDING_TTL_SECONDS)
+    return pending_id
+
+
+async def take_pending(client: redis.Redis, pending_id: str) -> dict | None:
+    """Return the pending connection and delete it, or None if unknown / used / expired."""
+    if not pending_id:
+        return None
+    value = await client.getdel(PENDING_PREFIX + pending_id)
+    return json.loads(value) if value else None

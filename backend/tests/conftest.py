@@ -3,6 +3,7 @@ migrations at the start of every test run, so tests never touch dev data and
 the migrations themselves are tested each time."""
 
 import os
+import secrets
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit, urlunsplit
@@ -37,6 +38,28 @@ def test_db():
     config.set_main_option("sqlalchemy.url", urls.admin)
     command.upgrade(config, "head")
     return urls
+
+
+@pytest.fixture
+def log_in(test_db):
+    """log_in(client, account_id): log a TestClient in as that account.
+
+    Saves a real session row (as app/login/sessions.py does) and gives the client
+    its cookie, so the request goes through the real `current_account_id`.
+    """
+    from app.login.sessions import COOKIE_NAME, hash_token
+
+    def log_in_as(client, account_id):
+        token = secrets.token_urlsafe(32)
+        with psycopg.connect(test_db.admin) as conn:
+            conn.execute(
+                "INSERT INTO core.sessions (token_hash, account_id, expires_at)"
+                " VALUES (%s, %s, now() + interval '1 day')",
+                (hash_token(token), account_id),
+            )
+        client.cookies.set(COOKIE_NAME, token)
+
+    return log_in_as
 
 
 @pytest.fixture

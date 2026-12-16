@@ -1,35 +1,28 @@
-"""Who is asking. TEMPORARY: a fake login for development and tests only.
+"""Who is asking: the account of the session cookie (login: app/login/).
 
-M-1.1 (Moataz) replaces `current_account_id` with the real login (email +
-password, Google). Everything else depends only on this function, so nothing
-else changes then. In production it refuses every request until then.
+Every route that needs a logged-in person depends on `current_account_id`.
+No cookie, an unknown token or an expired session -> 401 "not_logged_in",
+and the website shows the login screen.
 """
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
-from sqlalchemy import text
+from fastapi import Cookie, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.config import Settings, get_settings
 from app.db import get_engine
+from app.login.sessions import COOKIE_NAME, account_for_token
 
 
 async def current_account_id(
-    settings: Annotated[Settings, Depends(get_settings)],
     engine: Annotated[AsyncEngine, Depends(get_engine)],
+    token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
 ) -> UUID:
-    if settings.app_env == "production":
-        raise HTTPException(501, "login_not_built_yet")
-    # Development / tests: always the same developer account, created on first use.
-    async with engine.begin() as conn:
-        result = await conn.execute(
-            text(
-                "INSERT INTO core.accounts (email) VALUES (:email)"
-                " ON CONFLICT ((lower(email))) DO UPDATE SET email = EXCLUDED.email"
-                " RETURNING id"
-            ),
-            {"email": settings.dev_account_email},
-        )
-        return result.scalar_one()
+    account_id = None
+    if token:
+        async with engine.connect() as conn:
+            account_id = await account_for_token(conn, token)
+    if account_id is None:
+        raise HTTPException(401, "not_logged_in")
+    return account_id

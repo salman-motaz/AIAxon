@@ -39,12 +39,16 @@ services:
       # The API's own role (aiaxon_app): not the owner, Row-Level Security applies.
       DATABASE_URL: postgresql://aiaxon_app:aiaxon_app@db:5432/aiaxon
       REDIS_URL: redis://redis:6379/0
-      APP_ENV: development  # allows the fake login (app/auth.py); never in production
+      APP_ENV: development  # production: the login cookie is sent over HTTPS only
+      # The website's address (the browser reaches the API through it at /api).
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:${WEB_PORT:-5173}}
       # From .env (see .env.example). Empty = feature off with a clear error.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
       SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
       SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Development only — for migrations and tests, never read by the app code:
       ADMIN_DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon  # owner role
       APP_DB_PASSWORD: aiaxon_app  # used once, when the first migration creates aiaxon_app
