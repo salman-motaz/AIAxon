@@ -1,8 +1,13 @@
 """Who is asking: the account of the session cookie (login: app/login/).
 
+feature/M-1.1-login
 Every route that needs a logged-in person depends on `current_account_id`.
 No cookie, an unknown token or an expired session -> 401 "not_logged_in",
 and the website shows the login screen.
+M-1.1 (Motaz) replaces `current_account_id` with the real login (email +
+password, Google). Everything else depends only on this function, so nothing
+else changes then. In production it refuses every request until then.
+dev
 """
 
 from typing import Annotated

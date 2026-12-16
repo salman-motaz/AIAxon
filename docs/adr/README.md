@@ -10,8 +10,8 @@ One page per important technical decision: what we decided, why, what we rejecte
 |---|---|---|---|
 | [0001](0001-stack.md) | Technology stack | Accepted | Salman |
 | [0002](0002-store-isolation.md) | Store isolation with PostgreSQL Row-Level Security | Accepted | Salman |
-| 0003 | The LLM never calculates | To write | Moataz |
-| 0004 | Decisions model | To write | Moataz |
+| [0003](0003-llm-never-calculates.md) | The LLM never calculates | Accepted | Motaz |
+| [0004](0004-decisions-model.md) | Decisions model | Accepted | Motaz |
 
 ## Template
 
