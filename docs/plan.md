@@ -74,16 +74,16 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 ## Phase 0 — Foundations, together (Weeks 1–2)
 
 **Week 1**
-- [ ] **F-0.1** (S) Repo `salman-motaz/AIAxon`: `main` + `dev` protected, `docs/intent.md`, `docs/plan.md`, `AGENTS.md`, `README.md`, `.gitignore`. *Done when:* both clone and push a branch.
-- [ ] **F-0.2** (S) Docker Compose (PostgreSQL + Redis) + FastAPI app with `/health` + `make up / test / fmt`. *Done when:* Moataz runs it from the README alone.
+- [x] **F-0.1** (S) Repo `salman-motaz/AIAxon`: `main` + `dev` protected, `docs/intent.md`, `docs/plan.md`, `AGENTS.md`, `README.md`, `.gitignore`. *Done when:* both clone and push a branch.
+- [x] **F-0.2** (S) Docker Compose (PostgreSQL + Redis) + FastAPI app with `/health` + `make up / test / fmt`. *Done when:* Moataz runs it from the README alone.
 - [x] **F-0.3** (M) React + Vite + Tailwind + shadcn/ui, i18n with Hebrew default and RTL, switch to Arabic / English. *Done when:* one page flips he ⇄ ar ⇄ en with correct direction.
 - [x] **F-0.4** (M) CI on GitHub Actions: lint + tests for backend and frontend. *Done when:* a push shows green checks.
-- [ ] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
+- [x] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
 
 **Week 2**
 - [x] **F-0.6** (S) Database base: schemas `raw` / `core` / `mart`; tables for accounts, stores, members; **Row-Level Security** per store. *Done when:* a test proves store A can't read store B's data.
 - [x] **F-0.7** (M) Decisions skeleton: one `decisions` table (type, numbers, confidence, status), API to list / approve / reject, a basic decisions screen. Every type later plugs into this. *Done when:* a fake decision can be approved from the screen and its status saved.
-- [ ] **F-0.8** (M) LLM interface with a fake provider + **number check** (no number in the text that isn't in the input). *Done when:* the check fails a text with an invented number, in CI.
+- [x] **F-0.8** (M) LLM interface with a fake provider + **number check** (no number in the text that isn't in the input). *Done when:* the check fails a text with an invented number, in CI.
 - [ ] **F-0.9** (both) ADRs in `docs/adr/` for: stack, store isolation, "LLM never calculates", decisions model. One page each.
 
 **Gate 0:** project runs for both, CI green, dev store + tunnel ready, isolation test green.
