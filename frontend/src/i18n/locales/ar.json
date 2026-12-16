@@ -1,0 +1,55 @@
+{
+  "app": {
+    "name": "AIAxon"
+  },
+  "language": {
+    "label": "اللغة",
+    "he": "עברית",
+    "ar": "العربية",
+    "en": "English"
+  },
+  "decisions": {
+    "title": "قراراتك",
+    "loading": "جارٍ التحميل…",
+    "noStore": "لا يوجد متجر متصل بعد.",
+    "empty": "لا توجد قرارات حاليًا.",
+    "approve": "وافق",
+    "reject": "ارفض",
+    "confidenceLine": "درجة الثقة: {{level}}",
+    "type": {
+      "reorder": "المخزون وإعادة الطلب",
+      "profit": "الربح لكل منتج",
+      "dead_stock": "مخزون راكد",
+      "promote": "ما يستحق الترويج"
+    },
+    "numbers": {
+      "price_with_vat": "السعر شامل الضريبة",
+      "price_without_vat": "السعر قبل الضريبة",
+      "cost": "تكلفة الشراء",
+      "profit_per_unit": "الربح لكل وحدة",
+      "days_of_cover": "أيام تغطية المخزون",
+      "supplier_lead_time": "مدة توريد المورّد",
+      "order_quantity": "الكمية المطلوب طلبها",
+      "days_without_sale": "أيام بدون مبيعات",
+      "units_in_stock": "الوحدات في المخزون",
+      "lowest_sensible_price": "أقل سعر منطقي"
+    },
+    "confidence": {
+      "low": "منخفضة",
+      "medium": "متوسطة",
+      "high": "عالية"
+    },
+    "status": {
+      "pending": "بانتظار القرار",
+      "approved": "تمت الموافقة",
+      "rejected": "تم الرفض"
+    },
+    "errors": {
+      "decision_already_decided": "تم اتخاذ قرار بشأن هذه التوصية من قبل.",
+      "decision_not_found": "لم يتم العثور على القرار.",
+      "store_not_found": "لم يتم العثور على المتجر.",
+      "network": "لا يوجد اتصال بالخادم. حاول مرة أخرى.",
+      "unknown": "حدث خطأ ما. حاول مرة أخرى."
+    }
+  }
+}

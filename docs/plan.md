@@ -31,7 +31,7 @@ Created 2026-12-09 from a planning interview with the team. Starting point: inte
 
 ### Feature ownership
 
-| Salman (S) | Moataz (M) |
+| Salman (S) | Motaz (M) |
 |---|---|
 | Shopify connection, sync, webhooks | Login, accounts, inviting members |
 | Test data loader for the dev store | Statistics screen |
@@ -74,17 +74,17 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 ## Phase 0 — Foundations, together (Weeks 1–2)
 
 **Week 1**
-- [ ] **F-0.1** (S) Repo `salman-motaz/AIAxon`: `main` + `dev` protected, `docs/intent.md`, `docs/plan.md`, `AGENTS.md`, `README.md`, `.gitignore`. *Done when:* both clone and push a branch.
-- [ ] **F-0.2** (S) Docker Compose (PostgreSQL + Redis) + FastAPI app with `/health` + `make up / test / fmt`. *Done when:* Moataz runs it from the README alone.
-- [ ] **F-0.3** (M) React + Vite + Tailwind + shadcn/ui, i18n with Hebrew default and RTL, switch to Arabic / English. *Done when:* one page flips he ⇄ ar ⇄ en with correct direction.
-- [ ] **F-0.4** (M) CI on GitHub Actions: lint + tests for backend and frontend. *Done when:* a push shows green checks.
-- [ ] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
+- [x] **F-0.1** (S) Repo `salman-motaz/AIAxon`: `main` + `dev` protected, `docs/intent.md`, `docs/plan.md`, `AGENTS.md`, `README.md`, `.gitignore`. *Done when:* both clone and push a branch.
+- [x] **F-0.2** (S) Docker Compose (PostgreSQL + Redis) + FastAPI app with `/health` + `make up / test / fmt`. *Done when:* Motaz runs it from the README alone.
+- [x] **F-0.3** (M) React + Vite + Tailwind + shadcn/ui, i18n with Hebrew default and RTL, switch to Arabic / English. *Done when:* one page flips he ⇄ ar ⇄ en with correct direction.
+- [x] **F-0.4** (M) CI on GitHub Actions: lint + tests for backend and frontend. *Done when:* a push shows green checks.
+- [x] **F-0.5** (both) Shopify Partner account + development store; tunnel working; tell the friend we'll need his store around Week 20; write the exam dates into §2.
 
 **Week 2**
-- [ ] **F-0.6** (S) Database base: schemas `raw` / `core` / `mart`; tables for accounts, stores, members; **Row-Level Security** per store. *Done when:* a test proves store A can't read store B's data.
-- [ ] **F-0.7** (M) Decisions skeleton: one `decisions` table (type, numbers, confidence, status), API to list / approve / reject, a basic decisions screen. Every type later plugs into this. *Done when:* a fake decision can be approved from the screen and its status saved.
-- [ ] **F-0.8** (M) LLM interface with a fake provider + **number check** (no number in the text that isn't in the input). *Done when:* the check fails a text with an invented number, in CI.
-- [ ] **F-0.9** (both) ADRs in `docs/adr/` for: stack, store isolation, "LLM never calculates", decisions model. One page each.
+- [x] **F-0.6** (S) Database base: schemas `raw` / `core` / `mart`; tables for accounts, stores, members; **Row-Level Security** per store. *Done when:* a test proves store A can't read store B's data.
+- [x] **F-0.7** (M) Decisions skeleton: one `decisions` table (type, numbers, confidence, status), API to list / approve / reject, a basic decisions screen. Every type later plugs into this. *Done when:* a fake decision can be approved from the screen and its status saved.
+- [x] **F-0.8** (M) LLM interface with a fake provider + **number check** (no number in the text that isn't in the input). *Done when:* the check fails a text with an invented number, in CI.
+- [x] **F-0.9** (both) ADRs in `docs/adr/` for: stack, store isolation, "LLM never calculates", decisions model. One page each.
 
 **Gate 0:** project runs for both, CI green, dev store + tunnel ready, isolation test green.
 
@@ -92,15 +92,15 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 
 ## Phase 1 — Store data (Weeks 3–7)
 
-| Week | Salman | Moataz |
+| Week | Salman | Motaz |
 |---|---|---|
-| 3 | **S-1.1** Shopify OAuth connect from the website; access key encrypted, never logged; store-platform interface (Shopify not hard-coded). **Request `read_all_orders` in the Partner Dashboard this week** — without it Shopify gives only the last 60 days of orders. *Done when:* dev store connects; request sent. | **M-1.1** Login: email + password and Google. *Done when:* sign up, log out, log in. |
-| 4 | **S-1.2** Test data loader, **small**: a dev store accepts only ~5 new orders per minute, so load a few dozen products (Hebrew names, ₪ prices, seasonal products) and a few hundred orders — enough for screens and demos. **The ML trains on the public dataset directly, not through Shopify.** *Done when:* dev store has realistic products, stock and orders. | **M-1.2** Invite members (same permissions). *Done when:* an invited member sees the same store. |
-| 5 | **S-1.3** History sync: 12 months of products, orders, prices (60 days until `read_all_orders` is approved); raw first, then cleaned; Decimal money; VAT as dated setting. *Done when:* totals match Shopify's own reports. | **M-1.3** Statistics screen: what sold, products, stock (Hebrew RTL). *Done when:* numbers match Shopify for the dev store. |
-| 6 | **S-1.4** Webhooks (verified) + hourly catch-up. **Stock history:** Shopify keeps no past stock levels, so subscribe to `inventory_levels/update` from day one and save a daily stock snapshot per product. *Done when:* a new order appears within minutes; nothing lost if a webhook fails; stock changes are saved. | **M-1.4** Purchase costs: from the store's cost field, else manual + CSV; cost history; products without cost clearly marked. *Done when:* 50 costs entered in under 10 minutes. |
+| 3 | ✅ **S-1.1** Shopify OAuth connect from the website; access key encrypted, never logged; store-platform interface (Shopify not hard-coded). ~~Request `read_all_orders` this week~~ — **moved to Week 7**: Shopify accepts the request only after the app's distribution method is chosen, and that choice is final. Until then Shopify gives only the last 60 days of orders (all dev-store orders are newer than that). *Done when:* dev store connects. | **M-1.1** Login: email + password and Google. *Done when:* sign up, log out, log in. |
+| 4 | ✅ **S-1.2** Test data loader, **small**: a dev store accepts only ~5 new orders per minute, so load a few dozen products (Hebrew names, ₪ prices, seasonal products) and a few hundred orders — enough for screens and demos. **The ML trains on the public dataset directly, not through Shopify.** *Done when:* dev store has realistic products, stock and orders. | **M-1.2** Invite members (same permissions). *Done when:* an invited member sees the same store. |
+| 5 | ✅ **S-1.3** History sync: 12 months of products, orders, prices (60 days until `read_all_orders` is approved); raw first, then cleaned; Decimal money; VAT as dated setting. *Done when:* totals match Shopify's own reports. | **M-1.3** Statistics screen: what sold, products, stock (Hebrew RTL). *Done when:* numbers match Shopify for the dev store. |
+| 6 | ✅ **S-1.4** Webhooks (verified) + hourly catch-up. **Stock history:** Shopify keeps no past stock levels, so subscribe to `inventory_levels/update` from day one and save a daily stock snapshot per product. *Done when:* a new order appears within minutes; nothing lost if a webhook fails; stock changes are saved. | **M-1.4** Purchase costs: from the store's cost field, else manual + CSV; cost history; products without cost clearly marked. *Done when:* 50 costs entered in under 10 minutes. |
 | 7 | Buffer | Buffer |
 
-**Both, Week 7 — decide how the 5 beta stores install the app** (ADR). Custom distribution installs on **one store only** (and, from 20 Nov 2026, a custom app on a store outside your organization needs an IP allowlist). Installing on several unrelated stores needs **public distribution (it can stay unlisted) with Shopify app review**. If public: list what the review requires and plan to submit by Week 18, because review takes weeks.
+**Both, Week 7 — decide how the 5 beta stores install the app** (ADR). Custom distribution installs on **one store only** (and, from 20 Nov 2026, a custom app on a store outside your organization needs an IP allowlist). Installing on several unrelated stores needs **public distribution (it can stay unlisted) with Shopify app review**. **Right after choosing, request `read_all_orders`** in the Dev Dashboard (moved here from S-1.1; Shopify asks for the distribution method first). If public: list what the review requires and plan to submit by Week 18, because review takes weeks.
 
 **Gate 1:** dev store connected end to end; statistics correct; costs entered; isolation tests green.
 
@@ -108,12 +108,12 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 
 ## Phase 2 — Profit + forecast (Weeks 8–12)
 
-| Week | Salman | Moataz |
+| Week | Salman | Motaz |
 |---|---|---|
-| 8 | **S-2.1** Daily sales per product; out-of-stock days and closed days marked (past out-of-stock periods inferred from long runs of zero sales; from now on, from the saved stock snapshots). | **M-2.1** Profit engine (pure code): price without VAT − cost; **tests first** with hand-calculated numbers (117₪ → 99₪ − 85₪ = 14₪). *Done when:* 50 random orders match a hand calculation. |
-| 9 | **S-2.2** Simple methods (28-day average, last season) + WAPE + time split. *Done when:* a results table for the simple methods. | **M-2.2** Profit on screen per product; loss and thin-margin flags; **no cost → no profit, ask for it**; each number shows its source. |
-| 10 | **S-2.3** Forecast model (HistGradientBoosting, Poisson), 28 days ahead, compared with the simple methods. *Done when:* honest results table. **Both:** check the current free limits of 2–3 hosting options (app, PostgreSQL, Redis; EU region) and pick one for Week 12. | **M-2.3** Type 2 decisions in the decisions screen ("sold at a loss", "thin margin") with LLM explanation (fake provider for now). |
-| 11 | **S-2.4** Forecast as a background job per store; little history → simple method + says so. | **M-2.4** Full contribution margin where shipping / fees / refunds are known, beside the simple profit. |
+| 8 | ✅ **S-2.1** Daily sales per product; out-of-stock days and closed days marked (past out-of-stock periods inferred from long runs of zero sales; from now on, from the saved stock snapshots). *Done when:* the daily table matches `make sales-report` every month (units and net sales) for the dev store, and the cases out of stock / end of season / dead stock / closed store pass in tests. | **M-2.1** Profit engine (pure code): price without VAT − cost; **tests first** with hand-calculated numbers (117₪ → 99₪ − 85₪ = 14₪). *Done when:* 50 random orders match a hand calculation. |
+| 9 | ✅ **S-2.2** Simple methods (28-day average, last season) + WAPE + time split. *Done when:* a results table for the simple methods. | **M-2.2** Profit on screen per product; loss and thin-margin flags; **no cost → no profit, ask for it**; each number shows its source. |
+| 10 | ✅ **S-2.3** Forecast model (HistGradientBoosting, Poisson), 28 days ahead, compared with the simple methods. *Done when:* honest results table. **Both:** check the current free limits of 2–3 hosting options (app, PostgreSQL, Redis; EU region) and pick one for Week 12. | **M-2.3** Type 2 decisions in the decisions screen ("sold at a loss", "thin margin") with LLM explanation (fake provider for now). |
+| 11 | ✅ **S-2.4** Forecast as a background job per store; little history → simple method + says so. | **M-2.4** Full contribution margin where shipping / fees / refunds are known, beside the simple profit. |
 | 12 | **Both — first version online:** free hosting (EU if possible), deploy backend + frontend + database; dev store connected to the online version. *Done when:* the system works from a public HTTPS address. | |
 
 **Gate 2:** type 2 solid with tests; forecast measured and running; first version online.
@@ -122,7 +122,7 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 
 ## Phase 3 — Types 1 and 3 + actions in the store (Weeks 13–19)
 
-| Week | Salman — Type 1 | Moataz — Type 3 + actions |
+| Week | Salman — Type 1 | Motaz — Type 3 + actions |
 |---|---|---|
 | 13 | **S-3.1** Choose the LLM (check current free limits) and connect it. Season tags: LLM suggests each product's season, owner confirms or corrects on a screen. | **M-3.1** Dead-stock detection (no demand + in stock for a set period). |
 | 14 | **S-3.2** Days of cover from stock + forecast; "order N units" from supplier lead time. | **M-3.2** Discount suggestion: lowest price that still makes sense from cost + minimum margin. **Tests first.** |
@@ -140,7 +140,7 @@ If a phase slips: cut from Phase 6, then type 5, then type 4. **Never from types
 
 ## Phase 4 — Type 4 + beta preparation (Weeks 20–23)
 
-| Week | Salman | Moataz |
+| Week | Salman | Motaz |
 |---|---|---|
 | 20 | **S-4.1** Connect the friend's store (if ready) and fix what real data breaks. | **M-4.1** Type 4: which product to promote (margin, stock, trend, season); never one about to run out or with tiny margin. |
 | 21 | **S-4.2** Invoice reading (Tesseract, Hebrew); owner confirms every line before saving. | **M-4.2** Ad break-even for a budget the owner enters; clear "we can't promise this"; optional LLM ad text (numbers from code only). |
@@ -192,11 +192,14 @@ Only if Gates 3–5 passed. In intent §6.1 order, stop when time runs out:
 | Agent-written code nobody understands | Can't explain it in the meeting | Don't merge it until you can |
 | No review before merge → bugs | Things break on `dev` | Tests for money / store / anti-goals are mandatory; fix before new work |
 | Free tiers change | Limits hit | LLM and hosting behind interfaces → swap |
-| Shopify approvals (`read_all_orders`, app review) | Slow | Request `read_all_orders` in Week 3; decide distribution in Week 7; submit review by Week 18 |
+| Shopify approvals (`read_all_orders`, app review) | Slow | Decide distribution and request `read_all_orders` in Week 7 (the request needs the distribution method first); submit review by Week 18 |
 
 ## 5. Change log
 
 | Date | Change | Why |
 |---|---|---|
 | 2026-12-09 | First plan | Planning interview with the team |
-| 2026-12-09 | Week 1 moved to 13 Dec; exam-week rule; `read_all_orders` request (S-1.1); small test-data loader, ML on the dataset directly (S-1.2); stock snapshots from day one (S-1.4); app distribution decided in Week 7, review by Week 18; executor on dev store only until Gate 3; hosting check in Week 10 | Review of the plan by Moataz's Claude + checked against Shopify docs |
+| 2026-12-09 | Week 1 moved to 13 Dec; exam-week rule; `read_all_orders` request (S-1.1); small test-data loader, ML on the dataset directly (S-1.2); stock snapshots from day one (S-1.4); app distribution decided in Week 7, review by Week 18; executor on dev store only until Gate 3; hosting check in Week 10 | Review of the plan by Motaz's Claude + checked against Shopify docs |
+| 2026-12-13 | `read_all_orders` request moved from S-1.1 (Week 3) to the Week 7 distribution decision | The Dev Dashboard accepts the request only after the distribution method is chosen, which cannot be undone; the dev store's orders are all within 60 days, so nothing is lost now |
+| 2026-12-13 | S-2.1 got a Done-when (it had none) | Agreed with Salman before building it |
+| 2026-12-13 | The forecast is developed on **Online Retail II** (of the three datasets in intent §9.1) | One online store with two years of history, so "last season" can be measured; free download without an account (CC BY 4.0). M5 is physical supermarkets, REES46 covers only 7 months. Agreed with Salman |

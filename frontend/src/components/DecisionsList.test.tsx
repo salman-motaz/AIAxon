@@ -1,0 +1,182 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '@/App'
+import i18n from '@/i18n'
+import he from '@/i18n/locales/he.json'
+import ar from '@/i18n/locales/ar.json'
+
+const STORE = { id: 's1', platform: 'shopify', platform_store_id: 'x', name: 'Demo store', created_at: '2026-01-01T00:00:00Z' }
+
+function decision(over: object = {}) {
+  return {
+    id: 'd1',
+    type: 'profit',
+    numbers: [
+      { name: 'price_with_vat', value: '117.00', unit: 'ILS' },
+      { name: 'price_without_vat', value: '99.15', unit: 'ILS' },
+      { name: 'profit_per_unit', value: '14.15', unit: 'ILS' },
+      { name: 'cost', value: '14.155', unit: 'ILS' },
+      { name: 'weird_name', value: '0.5', unit: 'percent' },
+      { name: 'days_of_cover', value: '4', unit: 'days' },
+      { name: 'order_quantity', value: '66', unit: 'units' },
+    ],
+    explanation: null,
+    confidence: 'high',
+    status: 'pending',
+    created_at: '2026-12-01T00:00:00Z',
+    decided_at: null,
+    ...over,
+  }
+}
+
+function json(body: unknown, status = 200) {
+  return Promise.resolve(new Response(JSON.stringify(body), { status }))
+}
+
+// Fake fetch: routes by URL; "post" decides the answer to approve / reject.
+function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response> } = {}) {
+  const fn = vi.fn((url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return opts.post ? opts.post() : json(decision({ status: 'approved' }))
+    if (url === '/api/stores') return json(opts.stores ?? [STORE])
+    return json([decision()])
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+beforeEach(async () => {
+  localStorage.clear()
+  window.history.replaceState(null, '', '/') // no ?store= left over from another test
+  await act(() => i18n.changeLanguage('he'))
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
+})
+
+describe('decisions screen', () => {
+  it('shows decisions in Hebrew with RTL and formatted numbers', async () => {
+    mockApi()
+    render(<App />)
+    expect(await screen.findByText(he.decisions.type.profit)).toBeInTheDocument()
+    expect(document.documentElement).toHaveAttribute('dir', 'rtl')
+    expect(screen.getByText(he.decisions.numbers.price_with_vat)).toBeInTheDocument()
+    expect(screen.getAllByText(/₪/, { selector: 'dd' })).toHaveLength(4)
+    expect(screen.getByText(he.decisions.status.pending)).toBeInTheDocument()
+  })
+
+  // Reads the displayed value next to a label (the <dd> after the <dt>).
+  function valueOf(label: string) {
+    return screen.getByText(label).nextElementSibling?.textContent
+  }
+
+  it('shows exact digits in Hebrew: ILS, percent, days, units', async () => {
+    mockApi()
+    render(<App />)
+    await screen.findByText(he.decisions.type.profit)
+    expect(valueOf(he.decisions.numbers.profit_per_unit)).toContain('14.15')
+    expect(valueOf(he.decisions.numbers.profit_per_unit)).toContain('₪')
+    expect(valueOf(he.decisions.numbers.profit_per_unit)).not.toContain('14.155')
+    expect(valueOf(he.decisions.numbers.price_without_vat)).toContain('99.15')
+    // Exact text: Hebrew puts ₪ after the number, with invisible RTL marks (U+200F).
+    expect(valueOf(he.decisions.numbers.price_with_vat)).toBe('\u200f117.00\u00a0\u200f₪')
+    expect(valueOf(he.decisions.numbers.cost)).toContain('14.155')
+    expect(valueOf('weird_name')).toBe('0.5%')
+    expect(valueOf(he.decisions.numbers.days_of_cover)).toBe('4')
+    expect(valueOf(he.decisions.numbers.order_quantity)).toBe('66')
+  })
+
+  it('uses the Arabic locale for formatting', async () => {
+    mockApi()
+    render(<App />)
+    await screen.findByText(he.decisions.type.profit)
+    await act(() => i18n.changeLanguage('ar'))
+    // Arabic labels, and the 4 days / 66 units still show their own digits.
+    expect(valueOf(ar.decisions.numbers.order_quantity)).toMatch(/66|٦٦/)
+    expect(valueOf(ar.decisions.numbers.profit_per_unit)).toMatch(/14[.,٫]15|١٤[.,٫]١٥/)
+  })
+
+  it('falls back to the raw name when a number has no translation', async () => {
+    mockApi()
+    render(<App />)
+    expect(await screen.findByText('weird_name')).toBeInTheDocument()
+  })
+
+  it('approve calls POST .../approve and shows the new status', async () => {
+    const fn = mockApi()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: he.decisions.approve }))
+    expect(await screen.findByText(he.decisions.status.approved)).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledWith('/api/stores/s1/decisions/d1/approve', { method: 'POST' })
+    expect(screen.queryByRole('button', { name: he.decisions.approve })).not.toBeInTheDocument()
+  })
+
+  it('reject calls POST .../reject and shows the new status', async () => {
+    const fn = mockApi({ post: () => json(decision({ status: 'rejected' })) })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: he.decisions.reject }))
+    expect(await screen.findByText(he.decisions.status.rejected)).toBeInTheDocument()
+    expect(fn).toHaveBeenCalledWith('/api/stores/s1/decisions/d1/reject', { method: 'POST' })
+  })
+
+  it('on 409 shows the message and reloads the list: the card shows the real status', async () => {
+    let listCalls = 0
+    const fn = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ detail: 'decision_already_decided' }, 409)
+      if (url === '/api/stores') return json([STORE])
+      listCalls += 1
+      // First load: pending. After the 409 we reload: someone already approved it.
+      return json([decision(listCalls === 1 ? {} : { status: 'approved', decided_at: '2026-12-02T00:00:00Z' })])
+    })
+    vi.stubGlobal('fetch', fn)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: he.decisions.approve }))
+    expect(await screen.findByText(he.decisions.status.approved)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(he.decisions.errors.decision_already_decided)
+    expect(screen.queryByRole('button', { name: he.decisions.approve })).not.toBeInTheDocument()
+    expect(listCalls).toBe(2)
+  })
+
+  it('shows a generic message when the network fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('down'))))
+    render(<App />)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(he.decisions.errors.network))
+  })
+
+  it('shows "no store" when the account has no store', async () => {
+    mockApi({ stores: [] })
+    render(<App />)
+    expect(await screen.findByText(he.decisions.noStore)).toBeInTheDocument()
+  })
+
+  // Two stores; each store's list has one decision of a different type.
+  const STORE_2 = { ...STORE, id: 's2', platform_store_id: 'y', name: 'Second store' }
+  function mockTwoStores() {
+    const fn = vi.fn((url: string) => {
+      if (url === '/api/stores') return json([STORE, STORE_2])
+      if (url.startsWith('/api/stores/s2/')) return json([decision({ id: 'd2', type: 'reorder' })])
+      return json([decision()])
+    })
+    vi.stubGlobal('fetch', fn)
+    return fn
+  }
+
+  it('?store=<id> opens that store when the account has it', async () => {
+    window.history.replaceState(null, '', '/?store=s2')
+    const fn = mockTwoStores()
+    render(<App />)
+    expect(await screen.findByText(he.decisions.type.reorder)).toBeInTheDocument()
+    expect(screen.queryByText(he.decisions.type.profit)).not.toBeInTheDocument()
+    expect(fn.mock.calls.map((c) => c[0])).toContain('/api/stores/s2/decisions')
+  })
+
+  it('an unknown ?store= falls back to the first store', async () => {
+    window.history.replaceState(null, '', '/?store=not-mine')
+    const fn = mockTwoStores()
+    render(<App />)
+    expect(await screen.findByText(he.decisions.type.profit)).toBeInTheDocument()
+    const urls = fn.mock.calls.map((c) => c[0])
+    expect(urls).toContain('/api/stores/s1/decisions')
+    expect(urls).not.toContain('/api/stores/not-mine/decisions')
+  })
+})

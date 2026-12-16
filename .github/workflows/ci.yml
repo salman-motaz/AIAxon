@@ -1,0 +1,43 @@
+# CI: runs the same make commands the team runs locally (ADR-0001).
+name: CI
+
+on:
+  push: # every branch
+  pull_request:
+    branches: [dev, main]
+
+# A new push to the same branch cancels the older, still-running run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs only read the code. No secrets are needed.
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: "Backend: lint + tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+      - name: Lint the backend (ruff)
+        run: make lint
+      - name: Run the backend tests (starts PostgreSQL and Redis)
+        run: make test
+
+  frontend:
+    name: "Frontend: lint + tests + build"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+      - name: Lint the frontend (ESLint + TypeScript)
+        run: make web-lint
+      - name: Run the frontend tests
+        run: make web-test
+      - name: Build the frontend for production
+        run: make web-build

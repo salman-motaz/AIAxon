@@ -31,6 +31,7 @@ Instructions for any AI agent working in this repo (Antigravity, Claude Code, et
 Required (write them first) for: anything that computes money, anything that changes the store, and every anti-goal in intent §10 (e.g. "120 umbrellas at the end of winter"). Other code: tests as needed.
 
 ## Git
+- **Never run `git commit` or `git push` yourself.** Before every commit, give the team member in the chat the exact commands to paste into the terminal (branch, `git add`, `git commit -m "..."`, `git push`). The commit message has **no AI attribution**: no `Co-Authored-By: Claude` (or any AI), no "Generated with…" line. Every commit on GitHub must show the team member as its author (intent §14).
 - Branch per step: `feature/<step-id>-<short-name>` (e.g. `feature/S-1.1-shopify-oauth`).
 - Merge to `dev` only when CI is green. `main` only at phase gates, and only when the team asks.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).

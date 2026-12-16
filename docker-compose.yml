@@ -1,0 +1,103 @@
+# Local development: PostgreSQL + Redis + the backend API.
+# Start with `make up`. Ports can be changed in a `.env` file (see README).
+name: aiaxon
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      # Local development only — never reuse these values anywhere real.
+      POSTGRES_USER: aiaxon
+      POSTGRES_PASSWORD: aiaxon
+      POSTGRES_DB: aiaxon
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiaxon -d aiaxon"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./backend
+    # Apply database migrations, then start the server.
+    # --reload restarts the server when a file in backend/ changes.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment: &backend-env  # the worker below uses the same settings
+      # The API's own role (aiaxon_app): not the owner, Row-Level Security applies.
+      DATABASE_URL: postgresql://aiaxon_app:aiaxon_app@db:5432/aiaxon
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: development  # allows the fake login (app/auth.py); never in production
+      # From .env (see .env.example). Empty = feature off with a clear error.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
+      SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
+      # Development only — for migrations and tests, never read by the app code:
+      ADMIN_DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon  # owner role
+      APP_DB_PASSWORD: aiaxon_app  # used once, when the first migration creates aiaxon_app
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Background jobs (app/worker.py), e.g. copying a store's history after it connects.
+  # --watch restarts it when a file in backend/app changes, like the API's --reload.
+  worker:
+    build: ./backend
+    command: arq app.worker.WorkerSettings --watch app
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      api:
+        condition: service_healthy  # the API applies the migrations first
+
+  # Public HTTPS address for the local API, so Shopify can reach it (OAuth, webhooks).
+  # Off by default: starts only with `make tunnel`. Needs NGROK_* in .env (see README).
+  tunnel:
+    image: ngrok/ngrok:3
+    profiles: ["tunnel"]
+    command: ["http", "--url=${NGROK_DOMAIN:-}", "api:8000"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}  # secret: lives only in .env, never commit it
+    depends_on:
+      - api
+
+  # Frontend dev server (React + Vite). Off by default: starts only with `make web`.
+  # The anonymous volume keeps the container's own node_modules (the Mac's would not work here).
+  web:
+    image: node:22-alpine
+    profiles: ["web"]
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  db-data:
