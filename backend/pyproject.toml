@@ -16,6 +16,7 @@ dependencies = [
     "arq>=0.28.0",
     "scikit-learn>=1.6",
     "numpy",
+    "argon2-cffi>=25.1.0",
 ]
 
 [dependency-groups]

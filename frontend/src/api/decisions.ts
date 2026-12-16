@@ -37,7 +37,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+// Shared by every API file. Throws ApiError with the API's code when the answer is not 2xx.
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
     response = await fetch(url, init)
@@ -54,11 +55,22 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(code)
   }
+  if (response.status === 204) return undefined as T // "No Content": nothing to read
   return (await response.json()) as T
 }
 
 export function listStores(): Promise<Store[]> {
   return request<Store[]>('/api/stores')
+}
+
+// After Shopify, the API sends the browser back with ?connect=<id>; this finishes the
+// connection as the logged-in account (only the account that started it can).
+export function finishConnect(id: string): Promise<{ connected: boolean; store_id: string; store: string }> {
+  return request('/api/stores/connect/finish', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  })
 }
 
 export function listDecisions(storeId: string): Promise<Decision[]> {

@@ -1,20 +1,21 @@
-"""The temporary fake login never works in production; tokens are really encrypted."""
+"""No session cookie means not logged in; tokens are really encrypted.
+
+The full login flow (sign up, log in, sessions, Google) is in test_login.py.
+"""
 
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
 from app.auth import current_account_id
-from app.config import get_settings
 from app.crypto import TokenCipher
 
 
 @pytest.mark.anyio
-async def test_fake_login_is_refused_in_production():
-    production = get_settings().model_copy(update={"app_env": "production"})
+async def test_no_session_cookie_is_not_logged_in():
     with pytest.raises(HTTPException) as error:
-        await current_account_id(production, engine=None)
-    assert error.value.status_code == 501
+        await current_account_id(engine=None, token=None)  # no database needed to refuse
+    assert (error.value.status_code, error.value.detail) == (401, "not_logged_in")
 
 
 def test_encryption_round_trip_and_ciphertext_hides_the_token():

@@ -33,9 +33,18 @@ function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }))
 }
 
+// These tests are about decisions, so someone is always logged in: /api/auth/me
+// answers with an account, every other URL goes to the test's own fake.
+const ACCOUNT = { id: 'a1', email: 'owner@example.com', display_name: null }
+function loggedIn(fake: (url: string, init?: RequestInit) => Promise<Response>) {
+  return vi.fn((url: string, init?: RequestInit) =>
+    url === '/api/auth/me' ? json(ACCOUNT) : fake(url, init),
+  )
+}
+
 // Fake fetch: routes by URL; "post" decides the answer to approve / reject.
 function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response> } = {}) {
-  const fn = vi.fn((url: string, init?: RequestInit) => {
+  const fn = loggedIn((url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return opts.post ? opts.post() : json(decision({ status: 'approved' }))
     if (url === '/api/stores') return json(opts.stores ?? [STORE])
     return json([decision()])
@@ -121,7 +130,7 @@ describe('decisions screen', () => {
 
   it('on 409 shows the message and reloads the list: the card shows the real status', async () => {
     let listCalls = 0
-    const fn = vi.fn((url: string, init?: RequestInit) => {
+    const fn = loggedIn((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ detail: 'decision_already_decided' }, 409)
       if (url === '/api/stores') return json([STORE])
       listCalls += 1
@@ -138,7 +147,7 @@ describe('decisions screen', () => {
   })
 
   it('shows a generic message when the network fails', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('down'))))
+    vi.stubGlobal('fetch', loggedIn(() => Promise.reject(new Error('down'))))
     render(<App />)
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(he.decisions.errors.network))
   })
@@ -152,7 +161,7 @@ describe('decisions screen', () => {
   // Two stores; each store's list has one decision of a different type.
   const STORE_2 = { ...STORE, id: 's2', platform_store_id: 'y', name: 'Second store' }
   function mockTwoStores() {
-    const fn = vi.fn((url: string) => {
+    const fn = loggedIn((url: string) => {
       if (url === '/api/stores') return json([STORE, STORE_2])
       if (url.startsWith('/api/stores/s2/')) return json([decision({ id: 'd2', type: 'reorder' })])
       return json([decision()])

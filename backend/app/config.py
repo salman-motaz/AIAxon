@@ -15,8 +15,12 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     database_url: str  # env: DATABASE_URL — contains a password, never log it
     redis_url: str  # env: REDIS_URL
-    # development / test allow the fake login (app/auth.py); production never does.
+    # production: the session cookie is sent over HTTPS only (app/login/sessions.py).
     app_env: Literal["development", "test", "production"]
+
+    # Address of the website the owner opens. The API is reached through it at /api
+    # (Vite proxy), so login cookies belong to this site. Google sends the owner back here.
+    app_base_url: str = "http://localhost:5173"
 
     # Public HTTPS address of this API, where Shopify sends the owner back (ngrok in dev).
     public_base_url: str | None = None
@@ -28,7 +32,11 @@ class Settings(BaseSettings):
     shopify_client_secret: SecretStr | None = None
     shopify_scopes: str = "read_products,read_inventory,read_locations,read_orders"
 
-    # The single account the fake login uses in development and tests.
+    # "Sign in with Google": an OAuth client from Google Cloud Console. Empty = off.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+
+    # make seed-decisions gives this account a demo store (sign up with it first).
     dev_account_email: str = "dev@aiaxon.local"
 
     def public_url(self, path: str) -> str | None:
@@ -42,6 +50,8 @@ class Settings(BaseSettings):
         "token_encryption_key",
         "shopify_client_id",
         "shopify_client_secret",
+        "google_client_id",
+        "google_client_secret",
         mode="before",
     )
     @classmethod

@@ -2,8 +2,10 @@
 
 Run: make seed-decisions
 
-It makes sure the dev account (the one the fake login uses, app/auth.py) is a
+It makes the dev account (dev@aiaxon.local, setting `dev_account_email`) a
 member of a demo store, then gives that store 3 pending fake decisions.
+Sign up on the website with that email first: this script does not create
+accounts, because an account without a password could never log in.
 
 Running it again REPLACES the demo store's pending decisions with the same 3,
 so there are always exactly 3 pending ones. Decisions already approved or
@@ -71,13 +73,16 @@ def seed() -> None:
         sys.exit("seed-decisions runs only when APP_ENV=development.")
 
     with psycopg.connect(os.environ["ADMIN_DATABASE_URL"]) as conn:  # one transaction
-        # The dev account: the same upsert as the fake login (app/auth.py).
-        account_id = conn.execute(
-            "INSERT INTO core.accounts (email) VALUES (%s)"
-            " ON CONFLICT ((lower(email))) DO UPDATE SET email = EXCLUDED.email"
-            " RETURNING id",
+        row = conn.execute(
+            "SELECT id FROM core.accounts WHERE lower(email) = lower(%s)",
             (settings.dev_account_email,),
-        ).fetchone()[0]
+        ).fetchone()
+        if row is None:
+            sys.exit(
+                f"No account {settings.dev_account_email} yet. Sign up with this email"
+                " on the website first (make web), then run this again."
+            )
+        account_id = row[0]
 
         # The demo store (created once, found on the next runs).
         store_id = conn.execute(

@@ -1,5 +1,6 @@
 """Connecting an online store: the owner is sent to the platform to approve
-access, and comes back to /stores/callback/<platform>.
+access, comes back to /stores/callback/<platform>, and the website finishes it
+with POST /stores/connect/finish (see store_callback for why two steps).
 
 Error details are codes (e.g. "invalid_store"), not sentences: the website
 translates them (i18n), so no UI text is written here.
@@ -11,6 +12,7 @@ from uuid import UUID
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -22,7 +24,7 @@ from app.db import account_session, get_engine, store_session
 from app.jobs import JobQueue, get_job_queue, queue_history_sync
 from app.platforms import get_platforms, platform_or_404
 from app.platforms.base import InvalidCallback, PlatformAuthError, StorePlatform
-from app.stores.oauth_state import create_state, take_state
+from app.stores.oauth_state import create_state, save_pending, take_pending, take_state
 from app.stores.service import StoreAlreadyConnected, save_connected_store
 
 router = APIRouter(prefix="/stores", tags=["stores"])
@@ -63,6 +65,44 @@ async def connect_store(
 async def store_callback(
     platform_name: str,
     request: Request,
+    platforms: Platforms,
+    redis_client: Redis,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RedirectResponse:
+    """Step 1 of 2: Shopify sends the browser back here, on PUBLIC_BASE_URL (ngrok).
+
+    The website's login cookie is not sent here (another address), so we cannot
+    tell whose browser this is. Trusting only the state would let an attacker
+    start a connection on their own account, send the Shopify link to a victim,
+    and get the victim's store once the victim approves. So nothing is connected
+    here: the result is parked under a new random id and the browser goes to the
+    website, which finishes it as the logged-in account (finish_connect below).
+    """
+    platform = platform_or_404(platform_name, platforms)
+    params = dict(request.query_params)
+    app_url = settings.app_base_url.rstrip("/")
+    try:
+        platform.verify_callback(params)  # really from Shopify
+    except InvalidCallback:
+        return RedirectResponse(f"{app_url}/?connect_error=invalid_callback", status_code=302)
+    saved = await take_state(redis_client, params.get("state", ""))  # used once
+    if (
+        saved is None
+        or saved["platform"] != platform.name
+        or saved["store_id"] != platform.normalize_store_id(params["shop"])
+    ):
+        return RedirectResponse(f"{app_url}/?connect_error=invalid_callback", status_code=302)
+    pending_id = await save_pending(redis_client, {**saved, "code": params["code"]})
+    return RedirectResponse(f"{app_url}/?connect={pending_id}", status_code=302)
+
+
+class FinishConnect(BaseModel):
+    id: str
+
+
+@router.post("/connect/finish")
+async def finish_connect(
+    body: FinishConnect,
     account_id: Account,
     platforms: Platforms,
     redis_client: Redis,
@@ -70,36 +110,28 @@ async def store_callback(
     cipher: Annotated[TokenCipher, Depends(get_cipher)],
     queue: Queue,
 ) -> dict:
-    platform = platform_or_404(platform_name, platforms)
-    params = dict(request.query_params)
-    try:
-        platform.verify_callback(params)
-    except InvalidCallback:
-        raise HTTPException(400, "invalid_callback") from None
+    """Step 2 of 2: the website, logged in, finishes the connection it was sent back with.
 
-    saved = await take_state(redis_client, params.get("state", ""))
-    if (
-        saved is None
-        or saved["platform"] != platform.name
-        or saved["account_id"] != str(account_id)  # the same person who started it
-        or saved["store_id"] != platform.normalize_store_id(params.get("shop", ""))
-    ):
+    Only the account that started the connection can finish it. The pending item is
+    deleted on the first try, even a refused one, so it can never be tried again.
+    """
+    pending = await take_pending(redis_client, body.id)
+    if pending is None or pending["account_id"] != str(account_id):
         raise HTTPException(400, "invalid_state")
-
+    platform = platform_or_404(pending["platform"], platforms)
     try:
-        grant = await platform.exchange_code(saved["store_id"], params["code"])
+        grant = await platform.exchange_code(pending["store_id"], pending["code"])
     except PlatformAuthError:
         raise HTTPException(502, "platform_refused") from None
     try:
         store_uuid = await save_connected_store(
-            engine, cipher, account_id, platform.name, saved["store_id"], grant
+            engine, cipher, account_id, platform.name, pending["store_id"], grant
         )
     except StoreAlreadyConnected:
         raise HTTPException(409, "store_already_connected") from None
     # First connection (or reconnect): copy 12 months of history in the background.
     await queue_history_sync(queue, store_uuid)
-    # The website (F-0.3) will turn this into a redirect to the store's page.
-    return {"connected": True, "store_id": str(store_uuid), "store": saved["store_id"]}
+    return {"connected": True, "store_id": str(store_uuid), "store": pending["store_id"]}
 
 
 @router.get("")

@@ -51,5 +51,41 @@
       "network": "No connection to the server. Try again.",
       "unknown": "Something went wrong. Try again."
     }
+  },
+  "login": {
+    "loading": "Loading…",
+    "signInTitle": "Sign in",
+    "signUpTitle": "Create an account",
+    "email": "Email",
+    "password": "Password",
+    "passwordHint": "At least 8 characters.",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "toSignUp": "No account yet? Create one",
+    "toSignIn": "Already have an account? Sign in",
+    "google": "Continue with Google",
+    "logout": "Log out",
+    "errors": {
+      "invalid_credentials": "Wrong email or password.",
+      "email_taken": "An account with this email already exists.",
+      "weak_password": "The password must be 8 to 256 characters long.",
+      "invalid_email": "This email address is not valid.",
+      "too_many_attempts": "Too many attempts. Try again in 15 minutes.",
+      "google_failed": "Signing in with Google failed. Try again.",
+      "not_logged_in": "Please sign in.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
+  "connect": {
+    "connected": "The store is connected. Its data is being copied in the background.",
+    "errors": {
+      "invalid_callback": "We could not verify the return from the store. Try connecting again.",
+      "invalid_state": "This connection expired or was already used. Try connecting again.",
+      "platform_refused": "The store refused the connection. Try again.",
+      "store_already_connected": "This store is already connected to another account.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
   }
 }

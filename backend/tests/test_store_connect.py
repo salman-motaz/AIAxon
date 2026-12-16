@@ -1,4 +1,5 @@
-"""Connecting a store end to end (S-1.1): connect -> Shopify -> callback -> saved.
+"""Connecting a store end to end (S-1.1): connect -> Shopify -> callback -> the
+website finishes as the logged-in account -> saved.
 
 Real database (aiaxon_test) and Redis; only Shopify's token endpoint is faked.
 """
@@ -23,6 +24,7 @@ from app.config import get_settings
 from app.crypto import TokenCipher
 from app.db import get_engine, sqlalchemy_url
 from app.jobs import SYNC_HISTORY, get_job_queue
+from app.login.sessions import COOKIE_NAME
 from app.main import app
 from app.platforms import get_platforms
 from app.platforms.base import AccessGrant
@@ -64,13 +66,13 @@ def queue():
 
 
 @pytest.fixture
-def client(test_db, queue):
+def client(test_db, queue, log_in):
     settings = get_settings().model_copy(
         update={
             "app_env": "test",
             "public_base_url": "https://api.example",
+            "app_base_url": APP_URL,
             "token_encryption_key": SecretStr(KEY),
-            "dev_account_email": "owner@example.com",
         }
     )
     platform = ShopifyPlatform(
@@ -82,11 +84,20 @@ def client(test_db, queue):
     app.dependency_overrides[get_engine] = lambda: create_async_engine(
         sqlalchemy_url(test_db.app), poolclass=NullPool
     )
+    with psycopg.connect(test_db.admin) as conn:
+        owner = conn.execute(
+            "INSERT INTO core.accounts (email) VALUES ('owner@example.com') RETURNING id"
+        ).fetchone()[0]
     with TestClient(app) as test_client:
+        log_in(test_client, owner)
+        test_client.owner = owner
         yield test_client
     app.dependency_overrides.clear()
     with psycopg.connect(test_db.admin) as conn:
         conn.execute("TRUNCATE core.stores, core.accounts CASCADE")
+
+
+APP_URL = "http://app.example"
 
 
 def start_connect(client, store="aiaxon-dev"):
@@ -96,6 +107,7 @@ def start_connect(client, store="aiaxon-dev"):
 
 
 def callback(client, state, shop="aiaxon-dev.myshopify.com", secret=SECRET):
+    """Shopify sending the browser back. Arrives on PUBLIC_BASE_URL: no login cookie there."""
     params = {
         "code": "one-time-code",
         "shop": shop,
@@ -104,7 +116,42 @@ def callback(client, state, shop="aiaxon-dev.myshopify.com", secret=SECRET):
     }
     message = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
     params["hmac"] = hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
-    return client.get("/stores/callback/shopify", params=params)
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    response = client.get("/stores/callback/shopify", params=params, follow_redirects=False)
+    client.cookies.update(cookies)  # back on the website, logged in again
+    return response
+
+
+def redirect_query(response) -> dict:
+    """The website address the callback sent the browser to, and its ?query."""
+    assert response.status_code == 302
+    location = urlsplit(response.headers["location"])
+    assert f"{location.scheme}://{location.netloc}" == APP_URL
+    return {key: values[0] for key, values in parse_qs(location.query).items()}
+
+
+def finish(client, pending_id):
+    """What the website does when it sees ?connect=<id>: finish as the logged-in account."""
+    return client.post("/stores/connect/finish", json={"id": pending_id})
+
+
+def connect(client):
+    """The whole flow: start -> Shopify -> callback -> website finishes."""
+    pending_id = redirect_query(callback(client, start_connect(client)))["connect"]
+    return finish(client, pending_id)
+
+
+def other_account(test_db):
+    with psycopg.connect(test_db.admin) as conn:
+        return conn.execute(
+            "INSERT INTO core.accounts (email) VALUES ('other@example.com') RETURNING id"
+        ).fetchone()[0]
+
+
+def members(test_db):
+    with psycopg.connect(test_db.admin) as conn:
+        return conn.execute("SELECT account_id FROM core.store_members").fetchall()
 
 
 def test_connect_redirects_to_shopify_with_our_callback(client):
@@ -119,16 +166,24 @@ def test_connect_refuses_a_non_shopify_address(client):
     assert response.status_code == 400 and response.json()["detail"] == "invalid_store"
 
 
+def test_connect_without_login_is_401(client):
+    client.cookies.clear()
+    response = client.get("/stores/connect/shopify?store=aiaxon-dev", follow_redirects=False)
+    assert response.status_code == 401 and response.json()["detail"] == "not_logged_in"
+
+
 def test_full_connection_saves_store_member_and_encrypted_tokens(client, test_db, caplog):
     caplog.set_level(logging.DEBUG)  # capture every log line of the whole flow
 
-    response = callback(client, start_connect(client))
+    response = connect(client)
 
     assert response.status_code == 200, response.text
     store_id = response.json()["store_id"]
+    assert response.json()["connected"] is True
     assert [s["platform_store_id"] for s in client.get("/stores").json()] == [
         "aiaxon-dev.myshopify.com"
     ]
+    assert members(test_db) == [(client.owner,)]  # the account that started it
 
     with psycopg.connect(test_db.admin) as conn:
         access, refresh = conn.execute(
@@ -144,13 +199,20 @@ def test_full_connection_saves_store_member_and_encrypted_tokens(client, test_db
         assert secret not in caplog.text
 
 
+def test_callback_only_sends_the_browser_back_to_the_website(client, test_db, queue):
+    """No token exchange on the callback: nothing is connected until the website finishes."""
+    query = redirect_query(callback(client, start_connect(client)))
+    assert set(query) == {"connect"} and len(query["connect"]) >= 32
+    assert members(test_db) == [] and queue.jobs == []
+
+
 def test_connecting_starts_the_history_sync(client, queue):
-    store_id = callback(client, start_connect(client)).json()["store_id"]
+    store_id = connect(client).json()["store_id"]
     assert queue.jobs == [(SYNC_HISTORY, store_id)]
 
 
 def test_member_can_start_a_sync_again_and_see_it(client, queue):
-    store_id = callback(client, start_connect(client)).json()["store_id"]
+    store_id = connect(client).json()["store_id"]
     response = client.post(f"/stores/{store_id}/sync")
     assert response.status_code == 202 and response.json() == {"queued": True}
     assert queue.jobs[-1] == (SYNC_HISTORY, store_id)
@@ -164,31 +226,66 @@ def test_a_store_you_are_not_a_member_of_is_not_found(client, queue):
     assert queue.jobs == []
 
 
-def test_state_works_only_once(client):
-    state = start_connect(client)
-    assert callback(client, state).status_code == 200
-    replay = callback(client, state)
+def test_another_account_cannot_finish_someone_elses_connection(client, test_db, log_in):
+    """The CSRF attack: A started it (A's state), but B's browser came back from Shopify.
+
+    B's website finishes as B, which does not match: refused, and the pending
+    connection is gone, so A cannot use it later either.
+    """
+    pending_id = redirect_query(callback(client, start_connect(client)))["connect"]
+    owner_cookie = client.cookies[COOKIE_NAME]
+    log_in(client, other_account(test_db))  # now the browser of B
+
+    refused = finish(client, pending_id)
+
+    assert refused.status_code == 400 and refused.json()["detail"] == "invalid_state"
+    client.cookies.set(COOKIE_NAME, owner_cookie)  # back to A
+    assert finish(client, pending_id).json()["detail"] == "invalid_state"
+    assert members(test_db) == []
+
+
+def test_finish_without_login_is_401(client):
+    pending_id = redirect_query(callback(client, start_connect(client)))["connect"]
+    client.cookies.clear()
+    response = finish(client, pending_id)
+    assert response.status_code == 401 and response.json()["detail"] == "not_logged_in"
+
+
+def test_pending_connection_works_only_once(client):
+    pending_id = redirect_query(callback(client, start_connect(client)))["connect"]
+    assert finish(client, pending_id).status_code == 200
+    replay = finish(client, pending_id)
     assert replay.status_code == 400 and replay.json()["detail"] == "invalid_state"
 
 
+def test_unknown_pending_id_is_refused(client):
+    assert finish(client, "never-issued").json()["detail"] == "invalid_state"
+
+
+def test_state_works_only_once(client):
+    state = start_connect(client)
+    assert "connect" in redirect_query(callback(client, state))
+    assert redirect_query(callback(client, state)) == {"connect_error": "invalid_callback"}
+
+
 def test_unknown_state_is_refused(client):
-    assert callback(client, "never-issued").json()["detail"] == "invalid_state"
+    assert redirect_query(callback(client, "never-issued")) == {"connect_error": "invalid_callback"}
 
 
 def test_callback_for_another_shop_than_requested_is_refused(client):
     state = start_connect(client, "aiaxon-dev")
     response = callback(client, state, shop="someone-else.myshopify.com")
-    assert response.status_code == 400 and response.json()["detail"] == "invalid_state"
+    assert redirect_query(response) == {"connect_error": "invalid_callback"}
 
 
 def test_callback_with_bad_hmac_is_refused(client):
     response = callback(client, start_connect(client), secret="wrong-secret")
-    assert response.status_code == 400 and response.json()["detail"] == "invalid_callback"
+    assert redirect_query(response) == {"connect_error": "invalid_callback"}
 
 
 def test_reconnecting_keeps_one_store(client):
-    callback(client, start_connect(client))
-    callback(client, start_connect(client))
+    connect(client)
+    connect(client)
     assert len(client.get("/stores").json()) == 1
 
 
