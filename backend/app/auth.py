@@ -1,6 +1,6 @@
 """Who is asking. TEMPORARY: a fake login for development and tests only.
 
-M-1.1 (Moataz) replaces `current_account_id` with the real login (email +
+M-1.1 (Motaz) replaces `current_account_id` with the real login (email +
 password, Google). Everything else depends only on this function, so nothing
 else changes then. In production it refuses every request until then.
 """

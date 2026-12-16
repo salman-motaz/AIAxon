@@ -1,7 +1,7 @@
 # ADR-0004: Decisions model
 
 - **Status:** Accepted
-- **Date:** 2026-12-16 · **Owner:** Moataz · **Plan step:** F-0.9 (built in F-0.7)
+- **Date:** 2026-12-16 · **Owner:** Motaz · **Plan step:** F-0.9 (built in F-0.7)
 
 ## Context
 - The heart of AIAxon: the system analyses the store and shows the owner **decisions**; the owner approves or rejects each one. **Nothing happens without approval** (intent §5).

@@ -1,7 +1,7 @@
 # ADR-0003: The LLM never calculates
 
 - **Status:** Accepted
-- **Date:** 2026-12-16 · **Owner:** Moataz · **Plan step:** F-0.9 (built in F-0.8)
+- **Date:** 2026-12-16 · **Owner:** Motaz · **Plan step:** F-0.9 (built in F-0.8)
 
 ## Context
 - A language model can write a number that sounds right but is wrong. One wrong number in a recommendation (profit, how much to order) costs the owner real money and destroys trust (intent §10 anti-goal: "The LLM shows the owner an invented number").
