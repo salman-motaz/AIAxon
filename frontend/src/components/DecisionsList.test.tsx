@@ -34,12 +34,15 @@ function json(body: unknown, status = 200) {
 }
 
 // These tests are about decisions, so someone is always logged in: /api/auth/me
-// answers with an account, every other URL goes to the test's own fake.
+// answers with an account, the store team panel (MembersPanel) gets empty lists,
+// every other URL goes to the test's own fake.
 const ACCOUNT = { id: 'a1', email: 'owner@example.com', display_name: null }
 function loggedIn(fake: (url: string, init?: RequestInit) => Promise<Response>) {
-  return vi.fn((url: string, init?: RequestInit) =>
-    url === '/api/auth/me' ? json(ACCOUNT) : fake(url, init),
-  )
+  return vi.fn((url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') return json(ACCOUNT)
+    if (/\/(members|invites)$/.test(url)) return json([])
+    return fake(url, init)
+  })
 }
 
 // Fake fetch: routes by URL; "post" decides the answer to approve / reject.

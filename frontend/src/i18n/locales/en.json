@@ -87,5 +87,43 @@
       "network": "No connection to the server. Try again.",
       "unknown": "Something went wrong. Try again."
     }
+  },
+  "members": {
+    "title": "Store team",
+    "intro": "Everyone in the team has the same permissions.",
+    "loading": "Loading…",
+    "inviteTitle": "Invite a member",
+    "email": "Email of the person to invite",
+    "invite": "Create invite link",
+    "linkReady": "Invite link for {{email}}:",
+    "link": "Invite link",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "copyFailed": "Could not copy. Select the link and copy it yourself.",
+    "sendNote": "Send this link yourself, only to this person (for example on WhatsApp): treat it like a password, anyone who has it can use it. It works once, for 7 days.",
+    "pendingTitle": "Waiting invites",
+    "cancel": "Cancel",
+    "cancelLabel": "Cancel the invite for {{email}}",
+    "errors": {
+      "already_member": "This person is already a member of the store.",
+      "invalid_email": "This email address is not valid.",
+      "invite_not_found": "This invite no longer exists.",
+      "store_not_found": "The store was not found.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
+  "invite": {
+    "joined": "You joined {{name}}.",
+    "signInToJoin": "Sign in or create an account with the invited email to join the store.",
+    "confirm": "Join the store {{name}}?",
+    "join": "Join",
+    "notNow": "Not now",
+    "errors": {
+      "invalid_invite": "This invite link is not valid: it expired, was cancelled or was already used. Ask for a new one.",
+      "invite_for_other_email": "This invite is for another email address. Sign in with the email that was invited.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
   }
 }
