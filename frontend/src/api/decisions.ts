@@ -63,6 +63,14 @@ export function listStores(): Promise<Store[]> {
   return request<Store[]>('/api/stores')
 }
 
+// Which store the screens show: ?store=<id> in the address if it is one of the account's
+// stores (make seed-decisions prints this address), otherwise the first one the API
+// returns (oldest). A real store picker comes later with login and statistics.
+export function chooseStore(stores: Store[]): Store | undefined {
+  const wanted = new URLSearchParams(window.location.search).get('store')
+  return stores.find((s) => s.id === wanted) ?? stores[0]
+}
+
 // After Shopify, the API sends the browser back with ?connect=<id>; this finishes the
 // connection as the logged-in account (only the account that started it can).
 export function finishConnect(id: string): Promise<{ connected: boolean; store_id: string; store: string }> {

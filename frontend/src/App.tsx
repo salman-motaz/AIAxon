@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { logout, me, type Account } from '@/api/auth'
 import { ApiError, finishConnect } from '@/api/decisions'
+import { acceptInvite, previewInvite } from '@/api/members'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { DecisionsList } from '@/components/DecisionsList'
 import { LoginScreen } from '@/components/LoginScreen'
+import { MembersPanel } from '@/components/MembersPanel'
 import { Button } from '@/components/ui/button'
 
 // Who is using the website: still asking the API, nobody, or this account.
@@ -14,12 +16,64 @@ type Session =
   | { state: 'loggedOut' }
   | { state: 'loggedIn'; account: Account }
 
+// Opening an invite link never joins silently: first "Join store X?", then Join or Not now.
+type InviteStep =
+  | { step: 'asking' | 'joining' | 'joined'; name: string }
+  | { step: 'error'; code: string }
+  | { step: 'dismissed' }
+
+// An invite link (?invite=<value>, M-1.2) may be opened by someone not logged in yet.
+// The value is kept in sessionStorage (this tab only, gone when it closes) so it survives
+// "Sign in with Google", which leaves the page and comes back.
+const INVITE_KEY = 'aiaxon.invite'
+
+function removeFromAddress(...names: string[]) {
+  const params = new URLSearchParams(window.location.search)
+  names.forEach((name) => params.delete(name))
+  const rest = params.toString()
+  window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''))
+}
+
+// The invite to accept after login: from the address (removed there at once, so a reload
+// never sends it again), or one kept from before a sign-in.
+function takeInvite(): string | null {
+  const fromAddress = new URLSearchParams(window.location.search).get('invite')
+  // Some browsers block storage and throw: the invite then lives only in memory (state).
+  if (fromAddress) {
+    removeFromAddress('invite')
+    try {
+      sessionStorage.setItem(INVITE_KEY, fromAddress)
+    } catch {
+      // ignore
+    }
+    return fromAddress
+  }
+  try {
+    return sessionStorage.getItem(INVITE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function forgetInvite() {
+  try {
+    sessionStorage.removeItem(INVITE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
 function App() {
   const { t } = useTranslation()
   const [session, setSession] = useState<Session>({ state: 'loading' })
   const [logoutError, setLogoutError] = useState<string | null>(null)
   // Result of connecting a store (see the effect below): null, 'connected' or an error code.
   const [connectResult, setConnectResult] = useState<string | null>(null)
+  const [invite] = useState(takeInvite)
+  const inviteChecked = useRef(false) // ask once, even if React runs the effect twice
+  const [inviteStep, setInviteStep] = useState<InviteStep | null>(null)
+  // Changing it reloads the store screens (a store was connected or joined).
+  const [storesVersion, setStoresVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -47,15 +101,50 @@ function App() {
     if (!pendingId && !error) return
     // Remove them from the address first, so a reload (or React running this twice in
     // development) never sends the same id again.
-    params.delete('connect')
-    params.delete('connect_error')
-    const rest = params.toString()
-    window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''))
+    removeFromAddress('connect', 'connect_error')
     const result = pendingId ? finishConnect(pendingId) : Promise.reject(new ApiError(error!))
     result
-      .then(() => setConnectResult('connected'))
+      .then(() => {
+        setConnectResult('connected')
+        setStoresVersion((v) => v + 1)
+      })
       .catch((e) => setConnectResult(e instanceof ApiError ? e.code : 'unknown'))
   }, [loggedIn])
+
+  // Opened an invite link: once someone is logged in, find out which store it is for
+  // (this changes nothing) and ask before joining.
+  useEffect(() => {
+    if (!loggedIn || !invite || inviteChecked.current) return
+    inviteChecked.current = true
+    previewInvite(invite)
+      .then(({ name }) => setInviteStep({ step: 'asking', name }))
+      .catch((e) => {
+        forgetInvite() // this account cannot use it; the link can be opened again
+        setInviteStep({ step: 'error', code: e instanceof ApiError ? e.code : 'unknown' })
+      })
+  }, [loggedIn, invite])
+
+  async function joinStore(name: string) {
+    if (!invite) return
+    setInviteStep({ step: 'joining', name })
+    forgetInvite() // used once, whatever the answer
+    try {
+      const joined = await acceptInvite(invite)
+      setInviteStep({ step: 'joined', name: joined.name })
+      // Show the joined store (the screens pick ?store=<id> when it is the account's).
+      const params = new URLSearchParams(window.location.search)
+      params.set('store', joined.store_id)
+      window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
+      setStoresVersion((v) => v + 1)
+    } catch (e) {
+      setInviteStep({ step: 'error', code: e instanceof ApiError ? e.code : 'unknown' })
+    }
+  }
+
+  function notNow() {
+    forgetInvite()
+    setInviteStep({ step: 'dismissed' })
+  }
 
   async function onLogout() {
     setLogoutError(null)
@@ -104,6 +193,40 @@ function App() {
         </p>
       )}
 
+      {(inviteStep?.step === 'asking' || inviteStep?.step === 'joining') && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>{t('invite.confirm', { name: inviteStep.name })}</p>
+          <Button
+            type="button"
+            size="sm"
+            disabled={inviteStep.step === 'joining'}
+            onClick={() => joinStore(inviteStep.name)}
+          >
+            {t('invite.join')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={inviteStep.step === 'joining'}
+            onClick={notNow}
+          >
+            {t('invite.notNow')}
+          </Button>
+        </div>
+      )}
+      {inviteStep?.step === 'joined' && (
+        <p role="status">{t('invite.joined', { name: inviteStep.name })}</p>
+      )}
+      {inviteStep?.step === 'error' && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(`invite.errors.${inviteStep.code}`, { defaultValue: t('invite.errors.unknown') })}
+        </p>
+      )}
+      {session.state === 'loggedOut' && invite && !inviteStep && (
+        <p role="status">{t('invite.signInToJoin')}</p>
+      )}
+
       {session.state === 'loading' && <p>{t('login.loading')}</p>}
       {session.state === 'error' && <p role="alert">{errorText(session.code)}</p>}
       {session.state === 'loggedOut' && (
@@ -112,8 +235,9 @@ function App() {
       {session.state === 'loggedIn' && (
         <section className="flex w-full max-w-2xl flex-col gap-4 text-start">
           <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>
-          {/* A new key after connecting reloads the list, so the new store shows up. */}
-          <DecisionsList key={connectResult === 'connected' ? 'after-connect' : 'start'} />
+          {/* A new key after connecting or joining a store reloads it, so the store shows up. */}
+          <DecisionsList key={`decisions-${storesVersion}`} />
+          <MembersPanel key={`members-${storesVersion}`} />
         </section>
       )}
     </main>

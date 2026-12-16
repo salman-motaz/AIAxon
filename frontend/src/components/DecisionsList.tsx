@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   approveDecision,
   ApiError,
+  chooseStore,
   listDecisions,
   listStores,
   rejectDecision,
@@ -27,16 +28,11 @@ export function DecisionsList() {
     let cancelled = false
     async function run() {
       try {
-        const stores = await listStores()
-        if (stores.length === 0) {
+        const store = chooseStore(await listStores())
+        if (!store) {
           if (!cancelled) setLoad({ state: 'no-store' })
           return
         }
-        // Which store: ?store=<id> in the address if it is one of the account's stores
-        // (make seed-decisions prints this address), otherwise the first one the API
-        // returns (oldest). A real store picker comes later with login and statistics.
-        const wanted = new URLSearchParams(window.location.search).get('store')
-        const store = stores.find((s) => s.id === wanted) ?? stores[0]
         const decisions = await listDecisions(store.id)
         if (!cancelled) setLoad({ state: 'ready', storeId: store.id, decisions })
       } catch (e) {

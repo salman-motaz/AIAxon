@@ -122,6 +122,14 @@ The owner signs up and logs in on the website. Code: `backend/app/login/` (route
   Linking **removes the account's password and logs out its other sessions**: sign-up never proves the email, so a password someone else set must not survive. So a person who signed up with a password and later uses Google keeps using Google (until a future "set password" step).
 - **Old dev database:** before M-1.1, the fake login created `dev@aiaxon.local` without a password, so signing up with it answers `email_taken`. Remove it once with `make psql`: `DELETE FROM core.accounts WHERE lower(email) = 'dev@aiaxon.local';` (its demo store stays; `make seed-decisions` links it again after you sign up).
 
+### Invite a member
+Any member of a store can invite someone; everyone has the same permissions (intent §3). On the website, **Store team** → type the person's email → **Create invite link**, copy the link and send it yourself (WhatsApp, email...). The person opens it, signs in or creates an account **with that email**, is asked **"Join store X?"** and presses **Join**. Code: `backend/app/members/` and `frontend/src/components/MembersPanel.tsx`.
+
+- **Why a link and not an email:** there is no email service yet (intent §15), so the member sends the link.
+- **The link is the secret. Treat it like a password and send it only to the invited person.** It is `/?invite=<store id>.<token>`, a long random token, **used once**, valid **7 days**. The database keeps only its SHA-256 (`core.store_invites`), and the token is shown only once, right after creating it. The store id is in the link because Row-Level Security needs it to find the invite.
+- **What the email check does and does not do:** the logged-in account's email must be the invited one. This only stops someone **already signed in under a different email** from using a forwarded link. Sign-up does not verify that a person owns their email, so anyone holding the link could sign up with the invited email and join.
+- Opening a link never joins silently: the website first asks (`POST /invites/preview`, which changes nothing), and only **Join** calls `POST /invites/accept`. Inviting the same email again replaces the old link; a waiting invite can be cancelled.
+
 ### Syncing a store's data (background worker)
 Right after a store connects, a **background job** copies its products, variants (price, stock per location) and the **last 12 months of orders** (lines, VAT, discounts, returns). No customer personal data is read. Each object is saved **raw first** (`raw.platform_records`, exactly as Shopify sent it), then in cleaned tables (`core.products`, `core.variants`, `core.variant_prices`, `core.stock_levels`, `core.orders`, `core.order_lines`, `core.refund_lines`). Running it again is safe: nothing is duplicated, and a changed price is kept in `core.variant_prices` with its dates.
 
@@ -184,6 +192,7 @@ backend/            FastAPI app (Python 3.12, dependencies pinned in uv.lock)
   app/login/        login: passwords, sessions, Google adapter, /auth routes
   app/auth.py       current_account_id: the account of the session cookie
   app/stores/       connecting a store, its tokens, its API routes
+  app/members/      store members and invite links
   app/sync/         copying a store's data: full sync, hourly catch-up, webhook events
   app/webhooks/     receiving webhooks (signature check, saved once)
   app/money/        money rules (VAT by date)
