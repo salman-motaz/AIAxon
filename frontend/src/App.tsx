@@ -7,6 +7,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { DecisionsList } from '@/components/DecisionsList'
 import { LoginScreen } from '@/components/LoginScreen'
 import { MembersPanel } from '@/components/MembersPanel'
+import { CostsScreen } from '@/components/CostsScreen'
 import { StatsScreen } from '@/components/StatsScreen'
 import { Button } from '@/components/ui/button'
 
@@ -24,8 +25,8 @@ type InviteStep =
   | { step: 'dismissed' }
 
 // The screens of a logged-in user, in tab order. Statistics comes first: it is what the
-// owner looks at most (intent §8).
-const TABS = ['stats', 'decisions', 'team'] as const
+// owner looks at most (intent §8). Costs comes next: without them there is no profit.
+const TABS = ['stats', 'costs', 'decisions', 'team'] as const
 type Tab = (typeof TABS)[number]
 
 // An invite link (?invite=<value>, M-1.2) may be opened by someone not logged in yet.
@@ -260,6 +261,7 @@ function App() {
           {/* Only the open screen is shown, and it loads fresh when opened. A new key after
               connecting or joining a store reloads it, so the store shows up. */}
           {tab === 'stats' && <StatsScreen key={`stats-${storesVersion}`} />}
+          {tab === 'costs' && <CostsScreen key={`costs-${storesVersion}`} />}
           {tab === 'decisions' && (
             <>
               <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>

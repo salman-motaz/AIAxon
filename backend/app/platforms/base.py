@@ -92,6 +92,9 @@ class VariantData:
     compare_at_price: Decimal | None
     tracked: bool  # does the platform count stock for it?
     stock: tuple[StockData, ...]
+    # Purchase cost of one unit from the store's own cost field (no VAT, store currency).
+    # None = the field is empty. Read only: we never write a cost back to the store.
+    cost: Decimal | None = None
 
 
 @dataclass(frozen=True)

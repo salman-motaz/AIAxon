@@ -50,6 +50,7 @@ VARIANT_FIELDS = """
   product { id }
   inventoryItem {
     id tracked
+    unitCost { amount }
     inventoryLevels(first: 20) {
       pageInfo { hasNextPage }
       nodes {
@@ -223,6 +224,8 @@ def parse_variant(node: dict) -> VariantData:
             )
         )
     compare_at = node.get("compareAtPrice")
+    # Shopify keeps the purchase cost on the inventory item ("Cost per item"); null if empty.
+    unit_cost = node["inventoryItem"].get("unitCost")
     return VariantData(
         platform_id=node["id"],
         product_platform_id=node["product"]["id"],
@@ -232,6 +235,7 @@ def parse_variant(node: dict) -> VariantData:
         compare_at_price=Decimal(compare_at) if compare_at else None,
         tracked=node["inventoryItem"]["tracked"],
         stock=tuple(stock),
+        cost=Decimal(unit_cost["amount"]) if unit_cost else None,
     )
 
 
