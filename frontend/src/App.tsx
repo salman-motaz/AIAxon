@@ -7,6 +7,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { DecisionsList } from '@/components/DecisionsList'
 import { LoginScreen } from '@/components/LoginScreen'
 import { MembersPanel } from '@/components/MembersPanel'
+import { StatsScreen } from '@/components/StatsScreen'
 import { Button } from '@/components/ui/button'
 
 // Who is using the website: still asking the API, nobody, or this account.
@@ -21,6 +22,11 @@ type InviteStep =
   | { step: 'asking' | 'joining' | 'joined'; name: string }
   | { step: 'error'; code: string }
   | { step: 'dismissed' }
+
+// The screens of a logged-in user, in tab order. Statistics comes first: it is what the
+// owner looks at most (intent §8).
+const TABS = ['stats', 'decisions', 'team'] as const
+type Tab = (typeof TABS)[number]
 
 // An invite link (?invite=<value>, M-1.2) may be opened by someone not logged in yet.
 // The value is kept in sessionStorage (this tab only, gone when it closes) so it survives
@@ -74,6 +80,7 @@ function App() {
   const [inviteStep, setInviteStep] = useState<InviteStep | null>(null)
   // Changing it reloads the store screens (a store was connected or joined).
   const [storesVersion, setStoresVersion] = useState(0)
+  const [tab, setTab] = useState<Tab>('stats')
 
   useEffect(() => {
     let cancelled = false
@@ -234,10 +241,32 @@ function App() {
       )}
       {session.state === 'loggedIn' && (
         <section className="flex w-full max-w-2xl flex-col gap-4 text-start">
-          <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>
-          {/* A new key after connecting or joining a store reloads it, so the store shows up. */}
-          <DecisionsList key={`decisions-${storesVersion}`} />
-          <MembersPanel key={`members-${storesVersion}`} />
+          {/* Plain buttons with aria-pressed (like the language switcher): simple, and a
+              screen reader says which screen is open. */}
+          <nav aria-label={t('nav.label')} className="flex flex-wrap gap-2 border-b pb-2">
+            {TABS.map((name) => (
+              <Button
+                key={name}
+                type="button"
+                size="sm"
+                variant={tab === name ? 'default' : 'ghost'}
+                aria-pressed={tab === name}
+                onClick={() => setTab(name)}
+              >
+                {t(`nav.${name}`)}
+              </Button>
+            ))}
+          </nav>
+          {/* Only the open screen is shown, and it loads fresh when opened. A new key after
+              connecting or joining a store reloads it, so the store shows up. */}
+          {tab === 'stats' && <StatsScreen key={`stats-${storesVersion}`} />}
+          {tab === 'decisions' && (
+            <>
+              <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>
+              <DecisionsList key={`decisions-${storesVersion}`} />
+            </>
+          )}
+          {tab === 'team' && <MembersPanel key={`members-${storesVersion}`} />}
         </section>
       )}
     </main>

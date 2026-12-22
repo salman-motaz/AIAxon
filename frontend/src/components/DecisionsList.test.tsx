@@ -41,6 +41,7 @@ function loggedIn(fake: (url: string, init?: RequestInit) => Promise<Response>) 
   return vi.fn((url: string, init?: RequestInit) => {
     if (url === '/api/auth/me') return json(ACCOUNT)
     if (/\/(members|invites)$/.test(url)) return json([])
+    if (url.includes('/stats?')) return json({ detail: 'store_not_found' }, 404) // not shown here
     return fake(url, init)
   })
 }
@@ -56,6 +57,12 @@ function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response> } = 
   return fn
 }
 
+// Statistics is the first screen after login; these tests open the Decisions tab.
+async function renderDecisions() {
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: he.nav.decisions }))
+}
+
 beforeEach(async () => {
   localStorage.clear()
   window.history.replaceState(null, '', '/') // no ?store= left over from another test
@@ -69,7 +76,7 @@ afterEach(() => {
 describe('decisions screen', () => {
   it('shows decisions in Hebrew with RTL and formatted numbers', async () => {
     mockApi()
-    render(<App />)
+    await renderDecisions()
     expect(await screen.findByText(he.decisions.type.profit)).toBeInTheDocument()
     expect(document.documentElement).toHaveAttribute('dir', 'rtl')
     expect(screen.getByText(he.decisions.numbers.price_with_vat)).toBeInTheDocument()
@@ -84,7 +91,7 @@ describe('decisions screen', () => {
 
   it('shows exact digits in Hebrew: ILS, percent, days, units', async () => {
     mockApi()
-    render(<App />)
+    await renderDecisions()
     await screen.findByText(he.decisions.type.profit)
     expect(valueOf(he.decisions.numbers.profit_per_unit)).toContain('14.15')
     expect(valueOf(he.decisions.numbers.profit_per_unit)).toContain('₪')
@@ -100,7 +107,7 @@ describe('decisions screen', () => {
 
   it('uses the Arabic locale for formatting', async () => {
     mockApi()
-    render(<App />)
+    await renderDecisions()
     await screen.findByText(he.decisions.type.profit)
     await act(() => i18n.changeLanguage('ar'))
     // Arabic labels, and the 4 days / 66 units still show their own digits.
@@ -110,13 +117,13 @@ describe('decisions screen', () => {
 
   it('falls back to the raw name when a number has no translation', async () => {
     mockApi()
-    render(<App />)
+    await renderDecisions()
     expect(await screen.findByText('weird_name')).toBeInTheDocument()
   })
 
   it('approve calls POST .../approve and shows the new status', async () => {
     const fn = mockApi()
-    render(<App />)
+    await renderDecisions()
     fireEvent.click(await screen.findByRole('button', { name: he.decisions.approve }))
     expect(await screen.findByText(he.decisions.status.approved)).toBeInTheDocument()
     expect(fn).toHaveBeenCalledWith('/api/stores/s1/decisions/d1/approve', { method: 'POST' })
@@ -125,7 +132,7 @@ describe('decisions screen', () => {
 
   it('reject calls POST .../reject and shows the new status', async () => {
     const fn = mockApi({ post: () => json(decision({ status: 'rejected' })) })
-    render(<App />)
+    await renderDecisions()
     fireEvent.click(await screen.findByRole('button', { name: he.decisions.reject }))
     expect(await screen.findByText(he.decisions.status.rejected)).toBeInTheDocument()
     expect(fn).toHaveBeenCalledWith('/api/stores/s1/decisions/d1/reject', { method: 'POST' })
@@ -141,7 +148,7 @@ describe('decisions screen', () => {
       return json([decision(listCalls === 1 ? {} : { status: 'approved', decided_at: '2026-12-02T00:00:00Z' })])
     })
     vi.stubGlobal('fetch', fn)
-    render(<App />)
+    await renderDecisions()
     fireEvent.click(await screen.findByRole('button', { name: he.decisions.approve }))
     expect(await screen.findByText(he.decisions.status.approved)).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(he.decisions.errors.decision_already_decided)
@@ -151,13 +158,13 @@ describe('decisions screen', () => {
 
   it('shows a generic message when the network fails', async () => {
     vi.stubGlobal('fetch', loggedIn(() => Promise.reject(new Error('down'))))
-    render(<App />)
+    await renderDecisions()
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(he.decisions.errors.network))
   })
 
   it('shows "no store" when the account has no store', async () => {
     mockApi({ stores: [] })
-    render(<App />)
+    await renderDecisions()
     expect(await screen.findByText(he.decisions.noStore)).toBeInTheDocument()
   })
 
@@ -176,7 +183,7 @@ describe('decisions screen', () => {
   it('?store=<id> opens that store when the account has it', async () => {
     window.history.replaceState(null, '', '/?store=s2')
     const fn = mockTwoStores()
-    render(<App />)
+    await renderDecisions()
     expect(await screen.findByText(he.decisions.type.reorder)).toBeInTheDocument()
     expect(screen.queryByText(he.decisions.type.profit)).not.toBeInTheDocument()
     expect(fn.mock.calls.map((c) => c[0])).toContain('/api/stores/s2/decisions')
@@ -185,7 +192,7 @@ describe('decisions screen', () => {
   it('an unknown ?store= falls back to the first store', async () => {
     window.history.replaceState(null, '', '/?store=not-mine')
     const fn = mockTwoStores()
-    render(<App />)
+    await renderDecisions()
     expect(await screen.findByText(he.decisions.type.profit)).toBeInTheDocument()
     const urls = fn.mock.calls.map((c) => c[0])
     expect(urls).toContain('/api/stores/s1/decisions')

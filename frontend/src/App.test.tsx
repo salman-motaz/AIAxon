@@ -34,14 +34,14 @@ describe('language switcher', () => {
     render(<App />)
     expect(html).toHaveAttribute('lang', 'he')
     expect(html).toHaveAttribute('dir', 'rtl')
-    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.stats.title })).toBeInTheDocument()
     expect(pressed('עברית')).toBe('true')
   })
 
   it('switches to Arabic (RTL)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'العربية' }))
-    expect(await screen.findByRole('heading', { name: ar.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: ar.stats.title })).toBeInTheDocument()
     expect(html).toHaveAttribute('dir', 'rtl')
     expect(html).toHaveAttribute('lang', 'ar')
     expect(pressed('العربية')).toBe('true')
@@ -51,7 +51,7 @@ describe('language switcher', () => {
   it('switches to English (LTR)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
-    expect(await screen.findByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: en.stats.title })).toBeInTheDocument()
     expect(html).toHaveAttribute('dir', 'ltr')
     expect(html).toHaveAttribute('lang', 'en')
     expect(pressed('English')).toBe('true')
@@ -63,7 +63,7 @@ describe('language switcher', () => {
     fireEvent.click(screen.getByRole('button', { name: 'עברית' }))
     expect(html).toHaveAttribute('dir', 'rtl')
     expect(html).toHaveAttribute('lang', 'he')
-    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.stats.title })).toBeInTheDocument()
   })
 
   it('saves the chosen language', () => {
@@ -120,7 +120,7 @@ describe('blocked storage', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
     expect(html).toHaveAttribute('lang', 'en')
-    expect(await screen.findByRole('heading', { name: en.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: en.stats.title })).toBeInTheDocument()
   })
 })
 
