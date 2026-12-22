@@ -70,6 +70,19 @@ def test_variant_with_stock_in_two_locations():
     ]
 
 
+def test_variant_purchase_cost_from_the_store_is_an_exact_decimal():
+    variant = parse_variant(fx.variant(5, 1, cost="12.35"))
+    assert variant.cost == Decimal("12.35") and isinstance(variant.cost, Decimal)
+
+
+def test_an_empty_cost_field_is_no_cost_not_zero():
+    assert parse_variant(fx.variant(5, 1, cost=None)).cost is None
+
+
+def test_the_cost_field_is_requested():
+    assert "unitCost { amount }" in VARIANTS_QUERY
+
+
 def test_an_incomplete_nested_list_stops_loudly():
     node = fx.order(1, "2026-01-01T10:00:00Z", [fx.line(1, 10, "10.0", 1, "1.53")], "10", "1.53")
     node["lineItems"]["pageInfo"]["hasNextPage"] = True  # an order with more lines than we read

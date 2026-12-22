@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from app.costs.save import set_cost
 from app.platforms.base import OrderData, ProductData, RawRecord, VariantData
 
 BATCH = 100  # objects per transaction
@@ -78,20 +79,29 @@ async def save_product(conn: AsyncConnection, store_id: UUID, product: ProductDa
 async def save_variant(
     conn: AsyncConnection, store_id: UUID, variant: VariantData, now: datetime, day: date
 ) -> bool:
-    """Save one variant with its price history, stock and today's stock snapshot.
+    """Save one variant with its price history, purchase cost, stock and today's stock snapshot.
 
     `day` is today in the store's time zone. False if the variant's product is unknown.
     """
+    # The store's cost field as we saw it last time (None for a new variant), read
+    # before the save below overwrites it.
+    old_store_cost = await conn.scalar(
+        text("SELECT store_cost FROM core.variants WHERE store_id = :store AND platform_id = :pid"),
+        {"store": store_id, "pid": variant.platform_id},
+    )
     variant_id = await conn.scalar(
         text("""
             INSERT INTO core.variants (store_id, product_id, platform_id, title, sku, price,
-                compare_at_price, tracked)
-            SELECT :store, p.id, :pid, :title, :sku, :price, :compare_at, :tracked
+                compare_at_price, tracked, store_cost)
+            SELECT :store, p.id, :pid, :title, :sku, :price, :compare_at, :tracked, :store_cost
             FROM core.products p WHERE p.store_id = :store AND p.platform_id = :product
             ON CONFLICT (store_id, platform_id) DO UPDATE SET
                 product_id = EXCLUDED.product_id, title = EXCLUDED.title, sku = EXCLUDED.sku,
                 price = EXCLUDED.price, compare_at_price = EXCLUDED.compare_at_price,
-                tracked = EXCLUDED.tracked, synced_at = now()
+                tracked = EXCLUDED.tracked, synced_at = now(),
+                -- An emptied cost field keeps the last value seen, so the same cost
+                -- coming back later is not taken as a change.
+                store_cost = COALESCE(EXCLUDED.store_cost, core.variants.store_cost)
             RETURNING id
         """),
         {
@@ -103,11 +113,18 @@ async def save_variant(
             "price": variant.price,
             "compare_at": variant.compare_at_price,
             "tracked": variant.tracked,
+            "store_cost": variant.cost,
         },
     )
     if variant_id is None:
         # Its product was added to the store after we read the products. The next sync gets it.
         return False
+
+    # Purchase cost: only when the store's cost field really changed. So a cost the owner
+    # typed in AIAxon stays until the store's own cost changes (latest change wins). An
+    # emptied field changes nothing: we keep the last known cost, never erase or guess.
+    if variant.cost is not None and variant.cost != old_store_cost:
+        await set_cost(conn, store_id, variant_id, variant.cost, "store", None, now)
 
     # Price history: close the current price if it changed, then open the new one.
     price = {"store": store_id, "variant": variant_id, "now": now}

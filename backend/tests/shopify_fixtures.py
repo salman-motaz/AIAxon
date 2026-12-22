@@ -32,18 +32,26 @@ def product(n: int, title: str = "מטריה") -> dict:
     }
 
 
-def variant(n: int, product_n: int, price: str = "59.90", stock: dict | None = None) -> dict:
+def variant(
+    n: int,
+    product_n: int,
+    price: str = "59.90",
+    stock: dict | None = None,
+    cost: str | None = None,  # Shopify's "Cost per item"; None = left empty
+    sku: str | None = None,
+) -> dict:
     stock = {LOCATION["id"]: 120} if stock is None else stock
     return {
         "id": f"gid://shopify/ProductVariant/{n}",
         "title": "Default Title",
-        "sku": None,
+        "sku": sku,
         "price": price,
         "compareAtPrice": None,
         "product": {"id": f"gid://shopify/Product/{product_n}"},
         "inventoryItem": {
             "id": f"gid://shopify/InventoryItem/{n}",
             "tracked": True,
+            "unitCost": {"amount": cost, "currencyCode": "ILS"} if cost else None,
             "inventoryLevels": page(
                 [
                     {

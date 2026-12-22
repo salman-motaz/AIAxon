@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, Response, status
 from redis.exceptions import RedisError
 
 from app.config import Settings, get_settings
+from app.costs.routes import router as costs_router
 from app.decisions.routes import router as decisions_router
 from app.login.routes import router as login_router
 from app.members.routes import router as members_router
@@ -22,6 +23,7 @@ app.include_router(webhooks_router)
 app.include_router(decisions_router)
 app.include_router(members_router)
 app.include_router(stats_router)
+app.include_router(costs_router)
 
 
 async def database_is_up(database_url: str) -> bool:

@@ -134,10 +134,13 @@ describe('directionOf', () => {
 
 describe('locale files', () => {
   // Lists every key path, e.g. "app.title", so files can be compared.
+  // Plural forms ("x_one", "x_few"...) count as the key "x": each language has its own
+  // set of forms (Arabic has six, English two), so only the base key is compared.
   function keysOf(obj: object, prefix = ''): string[] {
-    return Object.entries(obj).flatMap(([k, v]) =>
-      typeof v === 'object' ? keysOf(v, `${prefix}${k}.`) : [`${prefix}${k}`],
+    const keys = Object.entries(obj).flatMap(([k, v]) =>
+      typeof v === 'object' ? keysOf(v, `${prefix}${k}.`) : [`${prefix}${k.replace(/_(zero|one|two|few|many|other)$/, '')}`],
     )
+    return [...new Set(keys)]
   }
 
   it('have exactly the same keys in he, ar and en', () => {

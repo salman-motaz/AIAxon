@@ -175,3 +175,38 @@ def test_store_a_cannot_write_a_forecast_for_store_b(test_db, two_stores):
                 (two_stores.store_b, variant, product),
             )
         conn.rollback()
+
+
+def test_store_a_cannot_read_or_write_store_b_costs(test_db, two_stores):
+    """core.variant_costs (M-1.4): each store sees and writes only its own purchase costs."""
+    variants = {}
+    with psycopg.connect(test_db.admin) as conn:  # owner: one product, variant, cost per store
+        for store, name in ((two_stores.store_a, "a"), (two_stores.store_b, "b")):
+            product = conn.execute(
+                "INSERT INTO core.products (store_id, platform_id, title, status)"
+                " VALUES (%s, %s, 'Umbrella', 'ACTIVE') RETURNING id",
+                (store, f"product-c{name}"),
+            ).fetchone()[0]
+            variants[name] = conn.execute(
+                "INSERT INTO core.variants (store_id, product_id, platform_id, title, price,"
+                " tracked) VALUES (%s, %s, %s, 'Default', 59.90, true) RETURNING id",
+                (store, product, f"variant-c{name}"),
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO core.variant_costs (store_id, variant_id, cost, source)"
+                " VALUES (%s, %s, 20, 'manual')",
+                (store, variants[name]),
+            )
+    with app_connection(test_db, store_id=two_stores.store_a) as conn:
+        assert ids(conn, "SELECT store_id FROM core.variant_costs") == {two_stores.store_a}
+        changed = conn.execute(
+            "UPDATE core.variant_costs SET cost = 0 WHERE variant_id = %s", (variants["b"],)
+        )
+        assert changed.rowcount == 0
+        with pytest.raises(InsufficientPrivilege, match="row-level security"):
+            conn.execute(
+                "INSERT INTO core.variant_costs (store_id, variant_id, cost, source)"
+                " VALUES (%s, %s, 1, 'manual')",
+                (two_stores.store_b, variants["b"]),
+            )
+        conn.rollback()
