@@ -89,6 +89,7 @@
     }
   },
   "members": {
+    "noStore": "No store is connected yet.",
     "title": "Store team",
     "intro": "Everyone in the team has the same permissions.",
     "loading": "Loading…",
@@ -123,6 +124,85 @@
       "invalid_invite": "This invite link is not valid: it expired, was cancelled or was already used. Ask for a new one.",
       "invite_for_other_email": "This invite is for another email address. Sign in with the email that was invited.",
       "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
+  "nav": {
+    "label": "Screens",
+    "stats": "Statistics",
+    "decisions": "Decisions",
+    "team": "Team"
+  },
+  "stats": {
+    "title": "Statistics",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "period": "Period",
+    "periods": {
+      "7": "Last {{n}} days",
+      "30": "Last {{n}} days",
+      "90": "Last {{n}} days",
+      "365": "Last {{n}} days"
+    },
+    "range": "From {{from}} to {{to}} (both included). Pick the same dates in Shopify's reports to compare.",
+    "syncedAt": "Last updated: {{when}}",
+    "neverSynced": "The data has not been updated from the store yet.",
+    "noHistory": "No finished copy of the store's data yet, so the numbers may be empty or incomplete.",
+    "historyFrom": "We only have data from {{date}}. Sales before that date are not included.",
+    "salesTitle": "Sales summary",
+    "vatNote": "All amounts are without VAT, except Taxes and Total sales (as in Shopify's report).",
+    "sales": {
+      "orders": "Orders",
+      "units_sold": "Units sold",
+      "units_returned": "Units returned",
+      "gross_sales": "Gross sales",
+      "discounts": "Discounts",
+      "returns": "Returns",
+      "net_sales": "Net sales",
+      "shipping": "Shipping charges",
+      "taxes": "Taxes",
+      "total_sales": "Total sales"
+    },
+    "soldTitle": "What sold",
+    "soldEmpty": "There were no sales in this period.",
+    "sold": {
+      "title": "Product",
+      "net_units": "Net units",
+      "units_sold": "Sold",
+      "units_returned": "Returned",
+      "gross_sales": "Gross sales",
+      "discounts": "Discounts",
+      "returns": "Returns",
+      "net_sales": "Net sales",
+      "deleted": "deleted from the store"
+    },
+    "productsTitle": "Products and stock",
+    "products": {
+      "total": "Total products",
+      "active": "Active",
+      "draft": "Draft",
+      "archived": "Archived",
+      "out_of_stock": "Out of stock"
+    },
+    "stockEmpty": "The store has no products.",
+    "stock": {
+      "title": "Product",
+      "status": "Status",
+      "available": "In stock",
+      "variants": "Variants",
+      "out_of_stock_variants": "Variants out of stock",
+      "notTracked": "Not tracked",
+      "outOfStock": "Out of stock"
+    },
+    "status": {
+      "ACTIVE": "Active",
+      "DRAFT": "Draft",
+      "ARCHIVED": "Archived"
+    },
+    "errors": {
+      "store_not_found": "The store was not found.",
+      "not_logged_in": "You need to log in.",
+      "network": "Cannot reach the server. Try again.",
       "unknown": "Something went wrong. Try again."
     }
   }

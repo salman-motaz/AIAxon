@@ -81,6 +81,11 @@ def line_without_vat(line: LineAmounts, taxes_included: bool, vat_rate: Decimal)
     return gross_without_vat, gross_without_vat - paid_without_vat
 
 
+def return_without_vat(item: ReturnAmounts) -> Decimal:
+    """Money given back for the returned units, without VAT."""
+    return item.subtotal - (item.tax if item.taxes_included else ZERO)
+
+
 def sales_totals(orders: Iterable[OrderAmounts], returns: Iterable[ReturnAmounts]) -> SalesTotals:
     orders = list(orders)
     returns = list(returns)
@@ -99,7 +104,7 @@ def sales_totals(orders: Iterable[OrderAmounts], returns: Iterable[ReturnAmounts
     returned = ZERO
     units_returned = 0
     for item in returns:
-        returned += item.subtotal - (item.tax if item.taxes_included else ZERO)
+        returned += return_without_vat(item)
         taxes -= item.tax
         units_returned += item.quantity
 

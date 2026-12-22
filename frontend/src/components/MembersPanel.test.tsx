@@ -32,6 +32,7 @@ function mockApi(opts: { loggedIn?: boolean; stores?: unknown[]; fake?: Fake } =
       return json(ACCOUNT)
     }
     if (url === '/api/stores') return json(opts.stores ?? [STORE])
+    if (url.startsWith('/api/stores/s1/stats')) return json({ detail: 'store_not_found' }, 404)
     if (url === '/api/stores/s1/members') return json([MEMBER])
     if (url === '/api/stores/s1/invites' && method === 'GET') return json(invites)
     if (url === '/api/stores/s1/invites' && method === 'POST') {
@@ -76,11 +77,17 @@ describe('members panel', () => {
     expect(screen.getByText('carol@example.com')).toBeInTheDocument()
   })
 
-  it('shows nothing when the account has no store', async () => {
-    const fn = mockApi({ stores: [] })
-    const { container } = render(<MembersPanel />)
-    await waitFor(() => expect(calls(fn, '/api/stores')).toHaveLength(1))
-    expect(container).toBeEmptyDOMElement()
+  // The team has its own tab, so the panel explains itself instead of staying empty.
+  it('says "no store" when the account has no store', async () => {
+    mockApi({ stores: [] })
+    render(<MembersPanel />)
+    expect(await screen.findByText(he.members.noStore)).toBeInTheDocument()
+  })
+
+  it('shows a translated error when the store list cannot be loaded', async () => {
+    mockApi({ fake: (url) => (url === '/api/stores' ? json({ detail: 'something_new' }, 500) : undefined) })
+    render(<MembersPanel />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(he.members.errors.unknown)
   })
 
   it('creates an invite, shows the link and copies it', async () => {
@@ -174,7 +181,7 @@ describe('opening an invite link', () => {
     expect(accepted).toHaveLength(1)
     expect(body(accepted[0][1])).toEqual({ invite: 's1.secret-token' })
     expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
-    await waitFor(() => expect(calls(fn, '/api/stores').length).toBeGreaterThan(2)) // reloaded
+    await waitFor(() => expect(calls(fn, '/api/stores').length).toBeGreaterThan(1)) // reloaded (one screen open at a time)
     expect(sessionStorage.length).toBe(0)
   })
 

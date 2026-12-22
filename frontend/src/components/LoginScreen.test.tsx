@@ -131,13 +131,13 @@ describe('App and login', () => {
     mockAuth()
     render(<App />)
     expect(await screen.findByRole('heading', { name: he.login.signInTitle })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: he.decisions.title })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: he.stats.title })).not.toBeInTheDocument()
   })
 
   it('shows the app, the email and a logout button when logged in', async () => {
     mockAuth({ loggedIn: true })
     render(<App />)
-    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.stats.title })).toBeInTheDocument()
     expect(screen.getByText(ACCOUNT.email)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: he.login.logout })).toBeInTheDocument()
   })
@@ -149,7 +149,7 @@ describe('App and login', () => {
     await screen.findByRole('heading', { name: he.login.signInTitle })
     fillIn('owner@example.com', 'secret password')
     fireEvent.click(screen.getByRole('button', { name: he.login.signIn }))
-    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: he.stats.title })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: he.login.logout }))
     expect(await screen.findByRole('heading', { name: he.login.signInTitle })).toBeInTheDocument()

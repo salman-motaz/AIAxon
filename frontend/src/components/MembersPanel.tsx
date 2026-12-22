@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 type Load =
   | { state: 'loading' }
   | { state: 'error'; code: string }
-  | { state: 'no-store' } // also when the store list could not load: the panel stays hidden
+  | { state: 'no-store' }
   | { state: 'ready'; storeId: string; members: Member[]; invites: Invite[] }
 
 // The store team (M-1.2): who works on the store, inviting someone, and waiting invites.
@@ -34,17 +34,13 @@ export function MembersPanel() {
   useEffect(() => {
     let cancelled = false
     async function run() {
-      let store
       try {
-        store = chooseStore(await listStores())
-      } catch {
-        store = undefined // the decisions list above already shows this error
-      }
-      if (!store) {
-        if (!cancelled) setLoad({ state: 'no-store' })
-        return
-      }
-      try {
+        // The team has its own tab now, so it shows its own "no store" and errors.
+        const store = chooseStore(await listStores())
+        if (!store) {
+          if (!cancelled) setLoad({ state: 'no-store' })
+          return
+        }
         const [members, invites] = await Promise.all([listMembers(store.id), listInvites(store.id)])
         if (!cancelled) setLoad({ state: 'ready', storeId: store.id, members, invites })
       } catch (e) {
@@ -107,7 +103,7 @@ export function MembersPanel() {
     }
   }
 
-  if (load.state === 'no-store') return null
+  if (load.state === 'no-store') return <p>{t('members.noStore')}</p>
   if (load.state === 'loading') return <p>{t('members.loading')}</p>
   if (load.state === 'error') return <p role="alert">{errorText(load.code)}</p>
 
