@@ -11,6 +11,9 @@ function decision(over: object = {}) {
   return {
     id: 'd1',
     type: 'profit',
+    product_id: null,
+    product_title: null,
+    reason: null,
     numbers: [
       { name: 'price_with_vat', value: '117.00', unit: 'ILS' },
       { name: 'price_without_vat', value: '99.15', unit: 'ILS' },
@@ -47,11 +50,11 @@ function loggedIn(fake: (url: string, init?: RequestInit) => Promise<Response>) 
 }
 
 // Fake fetch: routes by URL; "post" decides the answer to approve / reject.
-function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response> } = {}) {
+function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response>; list?: unknown[] } = {}) {
   const fn = loggedIn((url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return opts.post ? opts.post() : json(decision({ status: 'approved' }))
     if (url === '/api/stores') return json(opts.stores ?? [STORE])
-    return json([decision()])
+    return json(opts.list ?? [decision()])
   })
   vi.stubGlobal('fetch', fn)
   return fn
@@ -84,9 +87,10 @@ describe('decisions screen', () => {
     expect(screen.getByText(he.decisions.status.pending)).toBeInTheDocument()
   })
 
-  // Reads the displayed value next to a label (the <dd> after the <dt>).
+  // Reads the displayed value next to a label (the <dd> after the <dt>). Only <dt>s: a label
+  // such as "רווח" is also the name of a tab.
   function valueOf(label: string) {
-    return screen.getByText(label).nextElementSibling?.textContent
+    return screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
   }
 
   it('shows exact digits in Hebrew: ILS, percent, days, units', async () => {
@@ -197,5 +201,84 @@ describe('decisions screen', () => {
     const urls = fn.mock.calls.map((c) => c[0])
     expect(urls).toContain('/api/stores/s1/decisions')
     expect(urls).not.toContain('/api/stores/not-mine/decisions')
+  })
+
+  // M-2.3: a type 2 decision as the nightly profit job sends it (numbers in the API's order).
+  function lossDecision(over: object = {}) {
+    return decision({
+      id: 'd3',
+      product_id: 'p1',
+      product_title: 'מטריה כחולה',
+      reason: 'loss',
+      numbers: [
+        { name: 'units_sold', value: '4', unit: 'units' },
+        { name: 'revenue', value: '167.80', unit: 'ILS' },
+        { name: 'total_cost', value: '180.00', unit: 'ILS' },
+        { name: 'profit', value: '-12.20', unit: 'ILS' },
+        { name: 'margin', value: '-7.3', unit: 'percent' },
+        { name: 'period_days', value: '30', unit: 'days' },
+      ],
+      explanation: 'המוצר נמכר ב-30 הימים האחרונים בהפסד של 12.20 ₪.',
+      ...over,
+    })
+  }
+
+  it('shows a "sold at a loss" decision: product, reason in words, labelled numbers, explanation', async () => {
+    mockApi({ list: [lossDecision()] })
+    await renderDecisions()
+    expect(await screen.findByText('מטריה כחולה')).toBeInTheDocument()
+    // Still one heading per card: the type.
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(he.decisions.type.profit)
+    expect(screen.getByText(he.decisions.reason.loss)).toBeInTheDocument()
+    expect(valueOf(he.decisions.numbers.units_sold)).toBe('4')
+    expect(valueOf(he.decisions.numbers.revenue)).toContain('167.80')
+    expect(valueOf(he.decisions.numbers.total_cost)).toContain('180.00')
+    // The minus sign stays (Intl may put an invisible direction mark before it).
+    expect(valueOf(he.decisions.numbers.profit)).toMatch(/-[\u200e\u200f]?12\.20/)
+    expect(valueOf(he.decisions.numbers.profit)).toContain('₪')
+    expect(valueOf(he.decisions.numbers.margin)).toMatch(/-[\u200e\u200f]?7\.3%/)
+    expect(valueOf(he.decisions.numbers.period_days)).toBe('30')
+    expect(screen.getByText('המוצר נמכר ב-30 הימים האחרונים בהפסד של 12.20 ₪.')).toBeInTheDocument()
+  })
+
+  it('shows a "thin margin" decision with its limit', async () => {
+    const thin = lossDecision({
+      reason: 'thin_margin',
+      numbers: [
+        { name: 'profit', value: '5.00', unit: 'ILS' },
+        { name: 'margin', value: '4.8', unit: 'percent' },
+        { name: 'thin_margin', value: '10', unit: 'percent' },
+      ],
+    })
+    mockApi({ list: [thin] })
+    await renderDecisions()
+    expect(await screen.findByText(he.decisions.reason.thin_margin)).toBeInTheDocument()
+    expect(screen.queryByText(he.decisions.reason.loss)).not.toBeInTheDocument()
+    expect(valueOf(he.decisions.numbers.thin_margin)).toBe('10%')
+  })
+
+  it('shows no explanation when it is null (it failed the number check)', async () => {
+    mockApi({ list: [lossDecision({ explanation: null })] })
+    await renderDecisions()
+    const card = (await screen.findByText('מטריה כחולה')).closest('article')!
+    // Only the product title is a <p> in the card: no explanation paragraph, no error.
+    expect(Array.from(card.querySelectorAll('p')).map((p) => p.textContent)).toEqual(['מטריה כחולה'])
+  })
+
+  it('an unknown reason shows its raw code and does not crash', async () => {
+    mockApi({ list: [lossDecision({ reason: 'something_new' })] })
+    await renderDecisions()
+    expect(await screen.findByText('something_new')).toBeInTheDocument()
+    expect(screen.getByText('מטריה כחולה')).toBeInTheDocument()
+  })
+
+  it('a decision without product or reason renders as before', async () => {
+    mockApi()
+    await renderDecisions()
+    const card = (await screen.findByText(he.decisions.type.profit)).closest('article')!
+    expect(card.querySelectorAll('p')).toHaveLength(0)
+    expect(screen.queryByText(he.decisions.reason.loss)).not.toBeInTheDocument()
+    expect(screen.queryByText(he.decisions.reason.thin_margin)).not.toBeInTheDocument()
   })
 })

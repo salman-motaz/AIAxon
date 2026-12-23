@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
 
+    # Which LLM writes the decisions' explanations (app/llm/provider.py). "draft" =
+    # a fixed Hebrew sentence, no network, until the free cloud model is chosen.
+    llm_provider: str = "draft"
+
     # make seed-decisions gives this account a demo store (sign up with it first).
     dev_account_email: str = "dev@aiaxon.local"
 

@@ -12,7 +12,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg.errors import CheckViolation, InsufficientPrivilege
+from psycopg.errors import CheckViolation, InsufficientPrivilege, UniqueViolation
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -41,23 +41,40 @@ def client(test_db, two_stores, log_in):
     app.dependency_overrides.clear()
 
 
+def add_product(test_db, store_id, title="Lamp"):
+    with psycopg.connect(test_db.admin) as conn:
+        return conn.execute(
+            "INSERT INTO core.products (store_id, platform_id, title, status)"
+            " VALUES (%s, %s, %s, 'ACTIVE') RETURNING id",
+            (store_id, f"p-{uuid4()}", title),
+        ).fetchone()[0]
+
+
 def add_decision(
     test_db,
     store_id,
-    type_="profit",
+    type_="reorder",
     numbers=None,
     confidence="high",
     status="pending",
     minutes_ago=0,
+    product_id=None,
+    reason=None,
 ):
-    """Insert a decision as the owner (no store session needed). Returns its id."""
+    """Insert a decision as the owner (no store session needed). Returns its id.
+
+    A profit decision needs a product and a reason (migration 0011): without them,
+    a new product is made for it, with reason 'loss'.
+    """
+    if type_ == "profit" and product_id is None:
+        product_id, reason = add_product(test_db, store_id), reason or "loss"
     created_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
     decided_at = None if status == "pending" else created_at
     with psycopg.connect(test_db.admin) as conn:
         return conn.execute(
-            "INSERT INTO core.decisions"
-            " (store_id, type, numbers, confidence, status, created_at, decided_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            "INSERT INTO core.decisions (store_id, type, numbers, confidence, status,"
+            " created_at, decided_at, product_id, reason)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 store_id,
                 type_,
@@ -66,6 +83,8 @@ def add_decision(
                 status,
                 created_at,
                 decided_at,
+                product_id,
+                reason,
             ),
         ).fetchone()[0]
 
@@ -108,7 +127,40 @@ def test_list_returns_only_this_stores_decisions_newest_first(client, test_db, t
         "status",
         "created_at",
         "decided_at",
+        "product_id",
+        "product_title",
+        "reason",
     }
+
+
+def test_list_names_the_product_and_the_reason(client, test_db, two_stores):
+    lamp = add_product(test_db, two_stores.store_a, "Lamp")
+    profit = add_decision(
+        test_db, two_stores.store_a, "profit", product_id=lamp, reason="thin_margin"
+    )
+    other = add_decision(test_db, two_stores.store_a, "reorder", minutes_ago=5)
+
+    body = {d["id"]: d for d in client.get(url(two_stores.store_a)).json()}
+
+    assert (body[str(profit)]["product_id"], body[str(profit)]["product_title"]) == (
+        str(lamp),
+        "Lamp",
+    )
+    assert body[str(profit)]["reason"] == "thin_margin"
+    # A decision about no product: all three are null.
+    assert [body[str(other)][k] for k in ("product_id", "product_title", "reason")] == [
+        None,
+        None,
+        None,
+    ]
+
+
+def test_the_product_title_is_the_current_one(client, test_db, two_stores):
+    lamp = add_product(test_db, two_stores.store_a, "Lamp")
+    add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss")
+    with psycopg.connect(test_db.admin) as conn:
+        conn.execute("UPDATE core.products SET title = 'Desk lamp' WHERE id = %s", (lamp,))
+    assert client.get(url(two_stores.store_a)).json()[0]["product_title"] == "Desk lamp"
 
 
 def test_list_status_filter(client, test_db, two_stores):
@@ -146,7 +198,7 @@ def test_numbers_keep_their_order(client, test_db, two_stores):
 
 
 def test_approve_pending_decision(client, test_db, two_stores):
-    decision = add_decision(test_db, two_stores.store_a, numbers=PROFIT_NUMBERS)
+    decision = add_decision(test_db, two_stores.store_a, "profit", numbers=PROFIT_NUMBERS)
 
     response = client.post(url(two_stores.store_a, decision, "approve"))
 
@@ -156,6 +208,7 @@ def test_approve_pending_decision(client, test_db, two_stores):
     assert body["status"] == "approved"
     assert body["decided_at"] is not None
     assert body["numbers"] == PROFIT_NUMBERS
+    assert (body["product_title"], body["reason"]) == ("Lamp", "loss")  # made by add_decision
     status, decided_at, decided_by = saved(test_db, decision)
     assert (status, decided_by) == ("approved", two_stores.alice)
     assert decided_at is not None
@@ -243,7 +296,7 @@ def test_rls_store_a_cannot_insert_decisions_for_store_b(test_db, two_stores):
         with pytest.raises(InsufficientPrivilege, match="row-level security"):
             conn.execute(
                 "INSERT INTO core.decisions (store_id, type, confidence)"
-                " VALUES (%s, 'profit', 'high')",
+                " VALUES (%s, 'reorder', 'high')",
                 (two_stores.store_b,),
             )
         conn.rollback()
@@ -262,12 +315,16 @@ def test_rls_no_store_set_means_no_decisions(test_db, two_stores):
     "columns, values",
     [
         ("type, confidence", "'discount_everything', 'high'"),
-        ("type, confidence", "'profit', 'certain'"),
-        ("type, confidence, status", "'profit', 'high', 'maybe'"),
+        ("type, confidence", "'reorder', 'certain'"),
+        ("type, confidence, status", "'reorder', 'high', 'maybe'"),
         # pending, but with a decision time
-        ("type, confidence, status, decided_at", "'profit', 'high', 'pending', now()"),
+        ("type, confidence, status, decided_at", "'reorder', 'high', 'pending', now()"),
         # approved, but without a decision time
-        ("type, confidence, status", "'profit', 'high', 'approved'"),
+        ("type, confidence, status", "'reorder', 'high', 'approved'"),
+        # a reason that is not a lowercase code
+        ("type, confidence, reason", "'reorder', 'high', 'Thin margin!'"),
+        # profit (M-2.3): no product and no reason
+        ("type, confidence", "'profit', 'high'"),
     ],
 )
 def test_database_refuses_invalid_decisions(test_db, two_stores, columns, values):
@@ -327,7 +384,7 @@ def test_database_refuses_invalid_numbers(test_db, two_stores, numbers):
         with pytest.raises(CheckViolation):
             conn.execute(
                 "INSERT INTO core.decisions (store_id, type, confidence, numbers)"
-                " VALUES (%s, 'profit', 'high', %s)",
+                " VALUES (%s, 'reorder', 'high', %s)",
                 (two_stores.store_a, json.dumps(numbers)),
             )
 
@@ -343,3 +400,56 @@ def test_database_accepts_valid_numbers_and_empty_list(test_db, two_stores):
             {"name": "order_quantity", "value": "66", "unit": "units"},
         ],
     )
+
+
+# --- profit decisions (M-2.3): a product and a reason ---
+
+
+@pytest.mark.parametrize(
+    "with_product, reason",
+    [
+        (False, "loss"),  # no product
+        (True, None),  # no reason (NULL IN (...) alone would let it through)
+        (True, "cheap"),  # not one of the two reasons
+    ],
+)
+def test_database_refuses_a_profit_decision_without_product_or_known_reason(
+    test_db, two_stores, with_product, reason
+):
+    product = add_product(test_db, two_stores.store_a) if with_product else None
+    with psycopg.connect(test_db.admin) as conn:
+        with pytest.raises(CheckViolation):
+            conn.execute(
+                "INSERT INTO core.decisions (store_id, type, confidence, product_id, reason)"
+                " VALUES (%s, 'profit', 'high', %s, %s)",
+                (two_stores.store_a, product, reason),
+            )
+
+
+def test_database_refuses_a_second_pending_decision_for_the_same_product_and_reason(
+    test_db, two_stores
+):
+    lamp = add_product(test_db, two_stores.store_a)
+    add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss")
+    with pytest.raises(UniqueViolation):
+        add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss")
+
+
+def test_same_product_and_reason_is_fine_once_the_first_is_decided(test_db, two_stores):
+    lamp = add_product(test_db, two_stores.store_a)
+    add_decision(
+        test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss", status="rejected"
+    )
+    add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss")
+    # Another reason, or a decision with no product, never clashes either.
+    add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="thin_margin")
+    add_decision(test_db, two_stores.store_a, "reorder")
+    add_decision(test_db, two_stores.store_a, "reorder")
+
+
+def test_a_deleted_product_takes_its_decisions_with_it(test_db, two_stores):
+    lamp = add_product(test_db, two_stores.store_a)
+    decision = add_decision(test_db, two_stores.store_a, "profit", product_id=lamp, reason="loss")
+    with psycopg.connect(test_db.admin) as conn:
+        conn.execute("DELETE FROM core.products WHERE id = %s", (lamp,))
+    assert saved(test_db, decision) is None

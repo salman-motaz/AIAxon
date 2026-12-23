@@ -22,6 +22,10 @@
       "dead_stock": "Dead stock",
       "promote": "What to promote"
     },
+    "reason": {
+      "loss": "Sold at a loss",
+      "thin_margin": "Thin margin"
+    },
     "numbers": {
       "price_with_vat": "Price incl. VAT",
       "price_without_vat": "Price excl. VAT",
@@ -32,7 +36,14 @@
       "order_quantity": "Quantity to order",
       "days_without_sale": "Days without a sale",
       "units_in_stock": "Units in stock",
-      "lowest_sensible_price": "Lowest sensible price"
+      "lowest_sensible_price": "Lowest sensible price",
+      "units_sold": "Units sold",
+      "revenue": "Revenue (excl. VAT)",
+      "total_cost": "Total purchase cost",
+      "profit": "Profit",
+      "margin": "Margin",
+      "thin_margin": "Thin-margin limit",
+      "period_days": "Period (days)"
     },
     "confidence": {
       "low": "Low",

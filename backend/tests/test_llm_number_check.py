@@ -5,9 +5,12 @@ from decimal import Decimal
 
 import pytest
 
+from app.config import get_settings
+from app.llm.base import LLMError
 from app.llm.explain import InventedNumberError, explain
-from app.llm.fake import FakeLLM
+from app.llm.fake import DraftLLM, FakeLLM
 from app.llm.number_check import invented_numbers, numbers_in
+from app.llm.provider import get_llm
 
 INTENT_EXAMPLE = "The charger will run out in 4 days. Order 66 today."
 
@@ -128,3 +131,23 @@ async def test_fake_llm_keeps_the_prompts():
     llm = FakeLLM(INTENT_EXAMPLE)
     await explain(llm, "explain the charger", [4, 66])
     assert llm.prompts == ["explain the charger"]
+
+
+# ---- the draft LLM and the provider setting ----
+
+
+@pytest.mark.anyio
+async def test_draft_llm_without_facts_is_a_provider_error():
+    # explain() callers treat LLMError like any provider failure: no explanation.
+    with pytest.raises(LLMError):
+        await DraftLLM().complete("explain the charger")
+
+
+def test_the_default_provider_is_the_draft_llm():
+    assert isinstance(get_llm(get_settings()), DraftLLM)
+
+
+def test_an_unknown_provider_is_refused():
+    settings = get_settings().model_copy(update={"llm_provider": "gpt-maybe"})
+    with pytest.raises(ValueError, match="unknown llm_provider"):
+        get_llm(settings)
