@@ -130,6 +130,7 @@
   "nav": {
     "label": "Screens",
     "stats": "Statistics",
+    "profit": "Profit",
     "costs": "Costs",
     "decisions": "Decisions",
     "team": "Team"
@@ -206,6 +207,50 @@
       "network": "Cannot reach the server. Try again.",
       "unknown": "Something went wrong. Try again."
     }
+  },
+  "profit": {
+    "title": "Profit",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "summaryTitle": "Period summary",
+    "productsTitle": "Profit per product",
+    "empty": "There were no sales in this period.",
+    "noCost": "No cost",
+    "lossCount": "Products at a loss",
+    "thinCount": "Products with a margin under {{n}}",
+    "totalNeedsCosts_one": "1 product has no purchase cost, so total profit can't be computed. Enter its cost.",
+    "totalNeedsCosts_other": "{{n}} products have no purchase cost, so total profit can't be computed. Enter their costs.",
+    "enterCosts": "Enter costs",
+    "enterCost": "Add cost",
+    "enterCostFor": "Add a cost for {{name}}",
+    "unitsWithoutCost": "Units sold without a cost: {{n}}",
+    "columns": {
+      "product": "Product",
+      "units": "Units",
+      "revenue": "Revenue",
+      "cost": "Cost",
+      "profit": "Profit",
+      "margin": "Margin",
+      "status": "Status"
+    },
+    "flag": {
+      "loss": "Loss",
+      "thin": "Margin under {{n}}",
+      "ok": "OK",
+      "no_cost": "No cost — add it",
+      "no_cost_deleted": "No cost — the product or variant was deleted from the store, so its cost can't be entered"
+    },
+    "vatRate": "VAT {{rate}} from {{date}}",
+    "sourcesTitle": "Where the numbers come from",
+    "sources": {
+      "revenue": "Revenue: what customers paid in the period, after discounts, without VAT.",
+      "vat": "(without the VAT charged on each order; rate in force: {{rates}})",
+      "cost": "Cost: the purchase cost in force on the sale date, from the Costs screen.",
+      "profit": "Profit: revenue minus cost.",
+      "margin": "Margin: profit divided by revenue.",
+      "thin": "Thin margin: under {{n}}."
+    },
+    "notIncluded": "This is profit before returns, shipping and payment fees. Those come later."
   },
   "costs": {
     "title": "Purchase costs",
