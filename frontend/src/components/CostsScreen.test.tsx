@@ -93,14 +93,14 @@ afterEach(() => {
 })
 
 describe('purchase costs screen', () => {
-  it('is the tab right after statistics', async () => {
+  it('is the tab right after statistics and profit', async () => {
     mockApi()
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: he.nav.label })
     const names = within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent)
-    expect(names.slice(0, 2)).toEqual([he.nav.stats, he.nav.costs])
+    expect(names.slice(0, 3)).toEqual([he.nav.stats, he.nav.profit, he.nav.costs])
     fireEvent.click(within(nav).getByRole('button', { name: he.nav.costs }))
     expect(await screen.findByRole('heading', { name: he.costs.title })).toBeInTheDocument()
   })
