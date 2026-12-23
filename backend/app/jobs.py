@@ -22,6 +22,7 @@ SYNC_HISTORY = "sync_store_history"
 HANDLE_WEBHOOK = "handle_webhook"
 CATCH_UP = "catch_up_store"
 FORECAST = "forecast_store"
+PROFIT_DECISIONS = "profit_decisions_store"
 
 
 class JobQueue(Protocol):
@@ -54,3 +55,10 @@ async def queue_catch_up(queue: JobQueue, store_id: UUID) -> None:
 async def queue_forecast(queue: JobQueue, store_id: UUID) -> None:
     # Same job id rule as the catch-up: skipped only while one is waiting or running.
     await queue.enqueue_job(FORECAST, str(store_id), _job_id=f"{FORECAST}:{store_id}")
+
+
+async def queue_profit_decisions(queue: JobQueue, store_id: UUID) -> None:
+    # Same job id rule: the nightly run and the one after the first sync never overlap.
+    await queue.enqueue_job(
+        PROFIT_DECISIONS, str(store_id), _job_id=f"{PROFIT_DECISIONS}:{store_id}"
+    )

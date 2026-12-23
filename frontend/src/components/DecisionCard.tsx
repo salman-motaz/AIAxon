@@ -31,10 +31,16 @@ type Props = {
 
 export function DecisionCard({ decision, busy, error, onApprove, onReject }: Props) {
   const { t, i18n } = useTranslation()
+  const loss = decision.reason === 'loss'
 
   return (
-    <article className="flex flex-col gap-3 rounded-lg border p-4 text-start">
+    // A loss gets a red border too, but the words in the reason line are what says it
+    // (colour alone is not enough for everyone).
+    <article
+      className={`flex flex-col gap-3 rounded-lg border p-4 text-start ${loss ? 'border-destructive' : ''}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* One heading per card: the type. The product and the reason are lines under it. */}
         <h3 className="text-lg font-semibold">{t(`decisions.type.${decision.type}`)}</h3>
         <div className="flex gap-2 text-sm">
           <span className="rounded bg-muted px-2 py-0.5">
@@ -47,6 +53,20 @@ export function DecisionCard({ decision, busy, error, onApprove, onReject }: Pro
           </span>
         </div>
       </div>
+
+      {(decision.product_title || decision.reason) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {decision.product_title && <p className="font-medium">{decision.product_title}</p>}
+          {decision.reason && (
+            // Unknown reason (newer API): show the raw code instead of crashing.
+            <span
+              className={`rounded px-2 py-0.5 text-sm ${loss ? 'bg-destructive/10 font-semibold text-destructive' : 'bg-muted'}`}
+            >
+              {t(`decisions.reason.${decision.reason}`, { defaultValue: decision.reason })}
+            </span>
+          )}
+        </div>
+      )}
 
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
         {decision.numbers.map((n) => (

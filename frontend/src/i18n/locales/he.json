@@ -22,6 +22,10 @@
       "dead_stock": "מלאי מת",
       "promote": "מה כדאי לקדם"
     },
+    "reason": {
+      "loss": "נמכר בהפסד",
+      "thin_margin": "רווחיות נמוכה"
+    },
     "numbers": {
       "price_with_vat": "מחיר כולל מע\"מ",
       "price_without_vat": "מחיר לפני מע\"מ",
@@ -32,7 +36,14 @@
       "order_quantity": "כמות להזמנה",
       "days_without_sale": "ימים ללא מכירה",
       "units_in_stock": "יחידות במלאי",
-      "lowest_sensible_price": "המחיר הנמוך ביותר שעדיין הגיוני"
+      "lowest_sensible_price": "המחיר הנמוך ביותר שעדיין הגיוני",
+      "units_sold": "יחידות שנמכרו",
+      "revenue": "הכנסות (לפני מע\"מ)",
+      "total_cost": "עלות רכישה כוללת",
+      "profit": "רווח",
+      "margin": "רווחיות",
+      "thin_margin": "סף רווחיות נמוכה",
+      "period_days": "תקופה (ימים)"
     },
     "confidence": {
       "low": "נמוכה",

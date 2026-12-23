@@ -306,4 +306,5 @@ async def test_the_first_sync_queues_a_forecast_after_daily_sales(monkeypatch):
 
     assert steps == ["sync", "daily_sales"]
     assert counts["daily_sales_rows"] == 7
-    assert redis.jobs == [(FORECAST, store, f"{FORECAST}:{store}")]
+    # The profit decisions are queued right after (tests/test_profit_decisions_job.py).
+    assert redis.jobs[0] == (FORECAST, store, f"{FORECAST}:{store}")

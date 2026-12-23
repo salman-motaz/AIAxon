@@ -27,7 +27,16 @@ Status = Literal["pending", "approved", "rejected"]
 
 # The fields the website gets for each decision. `numbers` is an ordered list:
 # [{"name": ..., "value": "<decimal string>", "unit": ...}, ...] (see migration 0006).
-COLUMNS = "id, type, numbers, explanation, confidence, status, created_at, decided_at"
+# product_id / reason (M-2.3): the product a decision is about and why ('loss',
+# 'thin_margin'); NULL for decisions about no product. product_title is the product's
+# title now (it may have been renamed since), NULL if there is no product.
+COLUMNS = (
+    "d.id, d.type, d.numbers, d.explanation, d.confidence, d.status, d.created_at,"
+    " d.decided_at, d.product_id, p.title AS product_title, d.reason"
+)
+# LEFT JOIN: a decision without a product is still listed. RLS also covers
+# core.products, so only this store's product titles can ever appear.
+WITH_PRODUCT = "LEFT JOIN core.products p ON p.id = d.product_id"
 
 
 @router.get("")
@@ -39,9 +48,9 @@ async def list_decisions(
     async with store_session(store_id, engine) as conn:
         rows = await conn.execute(
             text(
-                f"SELECT {COLUMNS} FROM core.decisions"
-                " WHERE CAST(:status AS text) IS NULL OR status = :status"
-                " ORDER BY created_at DESC, id"
+                f"SELECT {COLUMNS} FROM core.decisions d {WITH_PRODUCT}"
+                " WHERE CAST(:status AS text) IS NULL OR d.status = :status"
+                " ORDER BY d.created_at DESC, d.id"
             ),
             {"status": status},
         )
@@ -58,7 +67,8 @@ async def decide(
     """Move one pending decision to approved or rejected, and return it.
 
     One UPDATE that only matches a pending decision, so two clicks at the same
-    time cannot both decide it: the second one finds no pending row.
+    time cannot both decide it: the second one finds no pending row. It sits in a
+    WITH (a CTE) so the same statement can join the product's title to the answer.
     """
     await member_store_or_404(account_id, store_id, engine)
     async with store_session(store_id, engine) as conn:
@@ -66,10 +76,12 @@ async def decide(
             (
                 await conn.execute(
                     text(
-                        "UPDATE core.decisions"
-                        " SET status = :status, decided_at = now(), decided_by = :account"
-                        " WHERE id = :id AND status = 'pending'"
-                        f" RETURNING {COLUMNS}"
+                        "WITH d AS ("
+                        "   UPDATE core.decisions"
+                        "   SET status = :status, decided_at = now(), decided_by = :account"
+                        "   WHERE id = :id AND status = 'pending'"
+                        "   RETURNING *"
+                        f") SELECT {COLUMNS} FROM d {WITH_PRODUCT}"
                     ),
                     {"status": new_status, "account": account_id, "id": decision_id},
                 )

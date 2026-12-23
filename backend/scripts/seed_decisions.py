@@ -11,8 +11,9 @@ Running it again REPLACES the demo store's pending decisions with the same 3,
 so there are always exactly 3 pending ones. Decisions already approved or
 rejected are kept.
 
-The numbers are fixed demo numbers typed here, NOT computed by an engine
-(the profit engine is M-2.1). They are decimal strings, never floats.
+The numbers are fixed demo numbers typed here, NOT computed by an engine.
+They are decimal strings, never floats. A profit decision must name a product and
+a reason (migration 0011), so the script also makes one demo product, "Demo lamp".
 It uses the owner connection (ADMIN_DATABASE_URL): it creates a store and a
 membership, which the API's role cannot do outside a store session.
 """
@@ -37,13 +38,16 @@ def number(name: str, value: str, unit: str) -> dict:
 FAKE_DECISIONS = [
     {
         "type": "profit",
-        "confidence": "high",
-        # 117 / 1.18 = 99.1525... -> 99.15 (half-up, 2 places); 99.15 - 85.00 = 14.15
+        "reason": "loss",
+        "confidence": "medium",
+        # The shape of app/profit/decisions.py: 167.80 − 180.00 = −12.20; −12.20 / 167.80 -> −7.3%
         "numbers": [
-            number("price_with_vat", "117.00", "ILS"),
-            number("price_without_vat", "99.15", "ILS"),
-            number("cost", "85.00", "ILS"),
-            number("profit_per_unit", "14.15", "ILS"),
+            number("units_sold", "2", "units"),
+            number("revenue", "167.80", "ILS"),
+            number("total_cost", "180.00", "ILS"),
+            number("profit", "-12.20", "ILS"),
+            number("margin", "-7.3", "percent"),
+            number("period_days", "30", "days"),
         ],
     },
     {
@@ -97,6 +101,15 @@ def seed() -> None:
             (store_id, account_id),
         )
 
+        # The product of the profit decision (created once, found on the next runs).
+        product_id = conn.execute(
+            "INSERT INTO core.products (store_id, platform_id, title, status)"
+            " VALUES (%s, 'demo-lamp', 'Demo lamp', 'ACTIVE')"
+            " ON CONFLICT (store_id, platform_id) DO UPDATE SET title = EXCLUDED.title"
+            " RETURNING id",
+            (store_id,),
+        ).fetchone()[0]
+
         # Replace the pending ones; approved / rejected decisions stay.
         removed = conn.execute(
             "DELETE FROM core.decisions WHERE store_id = %s AND status = 'pending'",
@@ -104,15 +117,19 @@ def seed() -> None:
         ).rowcount
         # One minute apart, so the list (newest first) is always profit, reorder, dead_stock.
         for minutes_ago, decision in enumerate(FAKE_DECISIONS):
+            is_profit = decision["type"] == "profit"  # only it is about one product
             conn.execute(
-                "INSERT INTO core.decisions (store_id, type, numbers, confidence, created_at)"
-                " VALUES (%s, %s, %s, %s, now() - make_interval(mins => %s))",
+                "INSERT INTO core.decisions (store_id, type, numbers, confidence, created_at,"
+                " product_id, reason)"
+                " VALUES (%s, %s, %s, %s, now() - make_interval(mins => %s), %s, %s)",
                 (
                     store_id,
                     decision["type"],
                     json.dumps(decision["numbers"]),  # a list: keeps the reading order
                     decision["confidence"],
                     minutes_ago,
+                    product_id if is_profit else None,
+                    decision.get("reason"),
                 ),
             )
 

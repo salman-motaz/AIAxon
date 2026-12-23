@@ -12,6 +12,9 @@ export type DecisionNumber = {
 export type Decision = {
   id: string
   type: DecisionType
+  product_id: string | null // the product the decision is about; null when it is not about one product
+  product_title: string | null // the product's current title (it may have changed since the decision was made)
+  reason: string | null // why, inside the type; for 'profit': 'loss' or 'thin_margin'. A string, not a fixed list, so a new reason from the API does not break the screen
   numbers: DecisionNumber[] // in reading order
   explanation: string | null
   confidence: 'low' | 'medium' | 'high'

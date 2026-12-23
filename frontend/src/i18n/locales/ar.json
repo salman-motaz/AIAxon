@@ -22,6 +22,10 @@
       "dead_stock": "مخزون راكد",
       "promote": "ما يستحق الترويج"
     },
+    "reason": {
+      "loss": "يُباع بخسارة",
+      "thin_margin": "هامش ربح ضعيف"
+    },
     "numbers": {
       "price_with_vat": "السعر شامل الضريبة",
       "price_without_vat": "السعر قبل الضريبة",
@@ -32,7 +36,14 @@
       "order_quantity": "الكمية المطلوب طلبها",
       "days_without_sale": "أيام بدون مبيعات",
       "units_in_stock": "الوحدات في المخزون",
-      "lowest_sensible_price": "أقل سعر منطقي"
+      "lowest_sensible_price": "أقل سعر منطقي",
+      "units_sold": "الوحدات المباعة",
+      "revenue": "الإيرادات (قبل الضريبة)",
+      "total_cost": "إجمالي تكلفة الشراء",
+      "profit": "الربح",
+      "margin": "هامش الربح",
+      "thin_margin": "حد الهامش الضعيف",
+      "period_days": "الفترة (أيام)"
     },
     "confidence": {
       "low": "منخفضة",
