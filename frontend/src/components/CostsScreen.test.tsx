@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
-import type { CostsList, VariantCost } from '@/api/costs'
+import type { CostsList, ShippingCost, VariantCost } from '@/api/costs'
 import { CostsScreen } from '@/components/CostsScreen'
 import i18n from '@/i18n'
 import ar from '@/i18n/locales/ar.json'
@@ -49,6 +49,11 @@ function costs(over: Partial<CostsList> = {}): CostsList {
   }
 }
 
+// The delivery cost (M-2.4): not entered yet, unless a test says otherwise.
+function shipping(over: Partial<ShippingCost> = {}): ShippingCost {
+  return { currency: 'ILS', timezone: 'Asia/Jerusalem', cost: null, since: null, history: [], ...over }
+}
+
 function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status }))
 }
@@ -63,6 +68,7 @@ function mockApi(extra: Handler = () => undefined) {
     if (url === '/api/auth/me') return json(ACCOUNT)
     if (url === '/api/stores') return json([STORE])
     if (url === '/api/stores/s1/costs') return json(costs())
+    if (url === '/api/stores/s1/shipping-cost') return json(shipping())
     // The statistics screen opens first in <App />: keep it loading. A wrong answer
     // here would make it fail and unmount the app in the middle of a test.
     if (url.includes('/stats')) return new Promise<Response>(() => {})
@@ -429,5 +435,109 @@ describe('purchase costs screen', () => {
     expect(screen.getByText(he.costs.current).closest('tr')).toHaveTextContent(he.costs.source.manual)
     expect(screen.getByText(he.costs.fromStartShort).closest('tr')).toHaveTextContent(ils(20))
     expect(fn.mock.calls.map((c) => c[0])).toContain('/api/stores/s1/costs/v2/history')
+  })
+
+  describe('delivery cost per order', () => {
+    // Like the history test above: Intl's answer, with spaces as the text matchers see them.
+    const ils = (n: number) =>
+      new Intl.NumberFormat('he', { style: 'currency', currency: 'ILS', minimumFractionDigits: 2 })
+        .format(n)
+        .replace(/\s+/g, ' ')
+    const moment = (iso: string) =>
+      new Intl.DateTimeFormat('he', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' }).format(
+        new Date(iso),
+      )
+    const shippingInput = () => screen.getByRole('textbox', { name: fill(he.costs.shipping.label, { currency: 'ILS' }) })
+    const saveShipping = () => screen.getByRole('button', { name: he.costs.shipping.save })
+
+    it('says when no delivery cost is entered yet, and why it matters', async () => {
+      mockApi()
+      render(<CostsScreen />)
+      expect(await screen.findByText(he.costs.shipping.none)).toBeInTheDocument()
+      expect(screen.getByText(fill(he.costs.shipping.intro, { currency: 'ILS' }))).toBeInTheDocument()
+      expect(shippingInput()).toHaveValue('')
+    })
+
+    it('shows the current value, since when, and the history newest first', async () => {
+      const current = shipping({
+        cost: '25.00',
+        since: '2026-12-01T08:00:00Z',
+        history: [
+          { cost: '20.00', valid_from: null, valid_to: '2026-12-01T08:00:00Z', entered_at: '2026-11-01T08:00:00Z' },
+          { cost: '25.00', valid_from: '2026-12-01T08:00:00Z', valid_to: null, entered_at: '2026-12-01T08:00:00Z' },
+        ],
+      })
+      mockApi((url) => (url === '/api/stores/s1/shipping-cost' ? json(current) : undefined))
+      render(<CostsScreen />)
+      const text = fill(he.costs.shipping.current, {
+        cost: ils(25),
+        since: fill(he.costs.since, { when: moment('2026-12-01T08:00:00Z') }),
+      })
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      expect(shippingInput()).toHaveValue('25.00')
+      const history = screen.getByText(he.costs.shipping.history, { selector: 'summary' }).closest('details') as HTMLElement
+      const rows = within(history).getAllByRole('row').slice(1) // without the header
+      expect(rows[0]).toHaveTextContent(ils(25))
+      expect(rows[0]).toHaveTextContent(he.costs.current)
+      expect(rows[1]).toHaveTextContent(ils(20))
+      expect(rows[1]).toHaveTextContent(he.costs.fromStartShort)
+    })
+
+    it('saves the typed value as text and shows the answer', async () => {
+      const saved = shipping({
+        cost: '25.50',
+        since: '2026-12-20T08:00:00Z',
+        history: [{ cost: '25.50', valid_from: null, valid_to: null, entered_at: '2026-12-20T08:00:00Z' }],
+      })
+      const fn = mockApi((url, init) => {
+        if (url === '/api/stores/s1/shipping-cost' && init?.method === 'PUT') return json(saved)
+      })
+      render(<CostsScreen />)
+      await screen.findByText(he.costs.shipping.none)
+      fireEvent.change(shippingInput(), { target: { value: '25,50' } })
+      fireEvent.click(saveShipping())
+      expect(await screen.findByText(he.costs.shipping.saved)).toBeInTheDocument()
+      const put = calls(fn, 'PUT')
+      expect(put).toHaveLength(1)
+      expect(put[0][0]).toBe('/api/stores/s1/shipping-cost')
+      expect(JSON.parse(put[0][1]?.body as string)).toEqual({ cost: '25.50' })
+      expect(screen.getByText(fill(he.costs.shipping.current, {
+        cost: ils(25.5),
+        since: fill(he.costs.since, { when: moment('2026-12-20T08:00:00Z') }),
+      }))).toBeInTheDocument()
+      // Saving the delivery cost does not save the purchase costs.
+      expect(calls(fn, 'PUT').filter((c) => c[0] === '/api/stores/s1/costs')).toHaveLength(0)
+    })
+
+    it('checks the value before sending', async () => {
+      const fn = mockApi()
+      render(<CostsScreen />)
+      await screen.findByText(he.costs.shipping.none)
+      fireEvent.change(shippingInput(), { target: { value: '-5' } })
+      fireEvent.click(saveShipping())
+      expect(await screen.findByRole('alert')).toHaveTextContent(he.costs.errors.negative)
+      expect(shippingInput()).toHaveAttribute('aria-invalid', 'true')
+      expect(calls(fn, 'PUT')).toHaveLength(0)
+    })
+
+    it("shows the server's error code in words", async () => {
+      mockApi((url, init) => {
+        if (url === '/api/stores/s1/shipping-cost' && init?.method === 'PUT')
+          return json({ detail: { errors: [{ code: 'too_many_decimals' }] } }, 422) // the API's shape
+      })
+      render(<CostsScreen />)
+      await screen.findByText(he.costs.shipping.none)
+      fireEvent.change(shippingInput(), { target: { value: '25' } })
+      fireEvent.click(saveShipping())
+      expect(await screen.findByRole('alert')).toHaveTextContent(he.costs.errors.too_many_decimals)
+      expect(screen.queryByText(he.costs.shipping.saved)).not.toBeInTheDocument()
+    })
+
+    it('keeps the costs list working when the delivery cost cannot be loaded', async () => {
+      mockApi((url) => (url === '/api/stores/s1/shipping-cost' ? json({ detail: 'store_not_found' }, 404) : undefined))
+      render(<CostsScreen />)
+      expect(await screen.findByRole('alert')).toHaveTextContent(he.costs.errors.store_not_found)
+      expect(screen.getAllByText(he.costs.missing)).toHaveLength(2)
+    })
   })
 })

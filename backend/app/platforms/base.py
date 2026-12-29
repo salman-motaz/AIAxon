@@ -119,6 +119,9 @@ class RefundLineData:
     quantity: int
     subtotal: Decimal  # money returned for the units (tax inside if taxes_included)
     tax: Decimal
+    # Did the units go back to stock (so they can be sold again)? None = the platform
+    # did not say. Counts in the full contribution margin (M-2.4).
+    restocked: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +145,14 @@ class OrderData:
     total_refunded: Decimal
     lines: tuple[OrderLineData, ...]
     refund_lines: tuple[RefundLineData, ...]
+    # How many shipping lines (deliveries) the order has; 0 = nothing shipped (picked up).
+    # None = not known.
+    shipping_lines: int | None = None
+    # What the payment provider kept from this order (store currency). None = not known
+    # (the provider does not report it): never taken as 0.
+    payment_fees: Decimal | None = None
+    # Shipping money given back in refunds (VAT inside). None = not known.
+    shipping_refunded: Decimal | None = None
 
 
 @dataclass(frozen=True)

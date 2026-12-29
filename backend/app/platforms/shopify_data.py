@@ -40,6 +40,11 @@ MAX_RETRIES = 5
 
 MONEY = "{ shopMoney { amount } }"
 
+# An order's payments come as a plain list (not pages), so there is no hasNextPage to
+# check: an order with this many payments may have more, so its fees are "not known".
+# Kept small: each order page asks for orders × payments × fees, which costs query points.
+MAX_TRANSACTIONS = 20
+
 SHOP_QUERY = "{ shop { name currencyCode ianaTimezone taxesIncluded } }"
 
 # The fields we read of each object, shared by the list and the single-object queries.
@@ -89,8 +94,17 @@ ORDER_FIELDS = f"""
         lineItem {{ id }}
         subtotalSet {MONEY}
         totalTaxSet {MONEY}
+        restockType
       }}
     }}
+    refundShippingLines(first: 10) {{
+      pageInfo {{ hasNextPage }}
+      nodes {{ subtotalAmountSet {MONEY} taxAmountSet {MONEY} }}
+    }}
+  }}
+  transactions(first: {MAX_TRANSACTIONS}) {{
+    kind status gateway
+    fees {{ amount {{ amount currencyCode }} }}
   }}"""
 
 PRODUCTS_QUERY = f"""
@@ -239,6 +253,47 @@ def parse_variant(node: dict) -> VariantData:
     )
 
 
+# Shopify's restockType of a returned unit -> did it go back to stock?
+#   RETURN: returned to a location; CANCEL: the order was cancelled before the unit
+#   left; LEGACY_RESTOCK: Shopify's old "restocked" -> all back in stock, sellable again.
+#   NO_RESTOCK: refunded but the unit did not come back (damaged, kept by the customer).
+#   Anything else (missing, or a value Shopify adds later): not known.
+RESTOCKED = {"RETURN": True, "CANCEL": True, "LEGACY_RESTOCK": True, "NO_RESTOCK": False}
+
+# Transactions that move money. An AUTHORIZATION only holds money; VOID cancels a hold.
+MONEY_KINDS = {"SALE", "CAPTURE", "REFUND"}
+PAID_KINDS = {"SALE", "CAPTURE"}  # the ones whose fees we count
+SHOPIFY_PAYMENTS = "shopify_payments"  # the only gateway that reports its fees to the API
+
+
+def payment_fees(transactions: list[dict], currency: str) -> Decimal | None:
+    """What the payment provider kept from one order, or None if it is not known.
+
+    Shopify fills `fees` only for Shopify Payments. So the fees are known only when
+    every successful money transaction (SALE / CAPTURE / REFUND) went through Shopify
+    Payments; then they are the sum of the fees of the successful SALE / CAPTURE ones.
+    Not known (None, never 0):
+    - no successful money transaction, or one by another provider (cash, PayPal...);
+    - a successful payment with an empty fee list (we can't tell "0" from "not sent");
+    - a fee in another currency than the order's (we never convert);
+    - as many payments as we read (MAX_TRANSACTIONS): there may be more.
+    Fees on REFUND transactions are not counted: whether Shopify gives a fee back on a
+    refund is not verified, and Shopify Payments normally keeps it.
+    """
+    if len(transactions) >= MAX_TRANSACTIONS:
+        return None
+    done = [t for t in transactions if t["status"] == "SUCCESS" and t["kind"] in MONEY_KINDS]
+    if not done or any(t["gateway"] != SHOPIFY_PAYMENTS for t in done):
+        return None
+    paid = [t for t in done if t["kind"] in PAID_KINDS]
+    if not paid or any(not t["fees"] for t in paid):
+        return None
+    fees = [fee["amount"] for t in paid for fee in t["fees"]]
+    if any(fee["currencyCode"] != currency for fee in fees):
+        return None
+    return sum((Decimal(fee["amount"]) for fee in fees), Decimal("0"))
+
+
 def parse_order(node: dict) -> OrderData:
     ensure_complete(node["lineItems"], f"lines of order {node['name']}")
     ensure_complete(node["shippingLines"], f"shipping lines of order {node['name']}")
@@ -259,8 +314,16 @@ def parse_order(node: dict) -> OrderData:
     )
 
     refund_lines = []
+    # Shipping given back (VAT inside: subtotal + tax). Shopify's subtotal may already
+    # be without VAT; we only use this to know IF shipping was refunded and to check
+    # that the refunds add up, never as an exact amount on the screen.
+    shipping_refunded = Decimal("0")
     for refund in node["refunds"]:
         ensure_complete(refund["refundLineItems"], f"returns of order {node['name']}")
+        shipping_lines = refund["refundShippingLines"]
+        ensure_complete(shipping_lines, f"refunded shipping of order {node['name']}")
+        for item in shipping_lines["nodes"]:
+            shipping_refunded += money(item["subtotalAmountSet"]) + money(item["taxAmountSet"])
         for item in refund["refundLineItems"]["nodes"]:
             refund_lines.append(
                 RefundLineData(
@@ -271,6 +334,7 @@ def parse_order(node: dict) -> OrderData:
                     quantity=item["quantity"],
                     subtotal=money(item["subtotalSet"]),
                     tax=money(item["totalTaxSet"]),
+                    restocked=RESTOCKED.get(item.get("restockType")),
                 )
             )
 
@@ -302,6 +366,9 @@ def parse_order(node: dict) -> OrderData:
         total_refunded=money(node["totalRefundedSet"]),
         lines=lines,
         refund_lines=tuple(refund_lines),
+        shipping_lines=len(node["shippingLines"]["nodes"]),
+        payment_fees=payment_fees(node["transactions"], node["currencyCode"]),
+        shipping_refunded=shipping_refunded,
     )
 
 

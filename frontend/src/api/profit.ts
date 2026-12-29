@@ -11,6 +11,34 @@ export type ProfitFlag = 'loss' | 'thin' | 'ok' | 'no_cost'
 
 export type CostSource = 'store' | 'manual' | 'csv'
 
+// Why a contribution margin is missing or leaves something out (M-2.4):
+// cost = no purchase cost, so no contribution margin; restock = some returns have no
+// restock info yet (a store sync fills it), so no contribution margin; shipping_cost = no
+// delivery cost entered, or the order's shipping is not known: shipping left out;
+// payment_fees = fees not known (only Shopify Payments reports them): fees left out;
+// refunds = an order had money refunded that Shopify does not tie to a product line (e.g.
+// an order adjustment), so no contribution margin for its products.
+export type ContributionMissing = 'cost' | 'restock' | 'refunds' | 'shipping_cost' | 'payment_fees'
+
+// The full contribution margin, beside the simple profit:
+// revenue − cost − returns + restocked_cost + shipping − payment_fees (all done by the backend).
+export type Contribution = {
+  returns: string // money refunded for units sold in the period, without VAT
+  returned_units: number
+  restocked_cost: string | null // purchase cost of returned units back in stock (added back)
+  shipping: string | null // customer paid for shipping minus the delivery cost, this product's share
+  payment_fees: string | null // Shopify Payments fees, this product's share
+  amount: string | null
+  margin: string | null // percent
+  missing: ContributionMissing[]
+}
+
+export type ContributionTotals = Contribution & {
+  orders: number
+  orders_without_fees: number
+  orders_without_shipping: number
+}
+
 export type ProfitTotals = {
   revenue: string
   cost: string | null // null when any product in the period has no cost
@@ -20,6 +48,7 @@ export type ProfitTotals = {
   products: number
   products_without_cost: number
   products_needing_cost: number // of those, the ones whose cost can still be entered
+  contribution: ContributionTotals
 }
 
 export type ProductProfit = {
@@ -35,6 +64,7 @@ export type ProductProfit = {
   units_without_cost: number
   cost_sources: CostSource[] // where the costs used came from
   missing_variants: string[] // variants the Costs screen can take a cost for (empty if deleted)
+  contribution: Contribution
 }
 
 export type VatRate = {
@@ -52,6 +82,7 @@ export type Profit = {
   synced_at: string | null
   thin_margin: string // percent: a margin under this is "thin"
   vat: VatRate[] // the VAT rates used to take VAT out of the prices
+  shipping_cost: { cost: string | null; since: string | null } // what one delivery costs, entered on Costs
   totals: ProfitTotals
   products: ProductProfit[] // already sorted: problems first
 }

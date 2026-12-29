@@ -105,3 +105,41 @@ export function uploadCostsCsv(
     { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: file },
   )
 }
+
+// What one delivery costs the owner (M-2.4), without VAT, for the contribution margin on
+// the Profit screen. Shopify knows what the customer paid for shipping, not what the
+// courier charges the store, so the owner enters it here. A decimal string, like costs.
+export type ShippingCostHistoryRow = {
+  cost: string
+  valid_from: string | null // null = from the start
+  valid_to: string | null // null = still the current value
+  entered_at: string
+}
+
+export type ShippingCost = {
+  currency: string
+  timezone: string
+  cost: string | null // null = not entered yet: shipping is left out of the contribution margin
+  since: string | null // UTC moment the current value applies from; null = from the start
+  history: ShippingCostHistoryRow[]
+}
+
+export function getShippingCost(storeId: string): Promise<ShippingCost> {
+  return request<ShippingCost>(`/api/stores/${storeId}/shipping-cost`)
+}
+
+// The answer is the same as getShippingCost, with the new value in it. A bad value comes
+// back as one error code (empty, invalid, negative, ...), like a typed cost.
+export async function putShippingCost(storeId: string, cost: string): Promise<ShippingCost> {
+  try {
+    return await send<ShippingCost, { code: string }>(`/api/stores/${storeId}/shipping-cost`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cost }),
+    })
+  } catch (e) {
+    // If the API sends a list of errors, there is only one value: show the first code.
+    if (e instanceof CostsRejected) throw new ApiError((e.errors[0] as { code?: string })?.code ?? 'unknown')
+    throw e
+  }
+}
