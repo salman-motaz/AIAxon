@@ -17,7 +17,7 @@ profit: they belong to the full contribution margin (M-2.4).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -105,6 +105,9 @@ class ProductProfit:
     units_without_cost: int
     cost_sources: tuple[str, ...]  # sources of the costs used, sorted, each once
     missing_variants: tuple[UUID, ...]  # variants sold without a cost: ask for these
+    # The product's grouping key (app.stats.summary.product_key): finds the same
+    # product's contribution margin (M-2.4). Not compared: it is a lookup aid only.
+    key: tuple = field(default=(), compare=False)
 
 
 @dataclass
@@ -171,6 +174,7 @@ def product_profits(
                 units_without_cost=row.units_without_cost,
                 cost_sources=tuple(sorted(sources[key])),
                 missing_variants=tuple(missing[key]),
+                key=key,
             )
         )
     return sorted(result, key=lambda r: (FLAG_ORDER[r.flag], -r.revenue, r.title))

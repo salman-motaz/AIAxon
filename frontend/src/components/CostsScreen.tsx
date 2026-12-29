@@ -4,6 +4,8 @@ import {
   CostsRejected,
   getCostHistory,
   getCosts,
+  getShippingCost,
+  putShippingCost,
   saveCosts,
   templateUrl,
   uploadCostsCsv,
@@ -11,6 +13,7 @@ import {
   type CostsList,
   type LineError,
   type RowError,
+  type ShippingCost,
   type VariantCost,
 } from '@/api/costs'
 import { ApiError, chooseStore, listStores } from '@/api/decisions'
@@ -366,6 +369,8 @@ export function CostsScreen() {
       <p className="text-sm text-muted-foreground">{t('costs.whenApplies')}</p>
       <p className="text-sm text-muted-foreground">{t('costs.neverWritten')}</p>
 
+      <ShippingCostSection storeId={storeId} />
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">
           {t('costs.missingCount', {
@@ -627,5 +632,141 @@ function HistoryView({
         ))}
       </tbody>
     </table>
+  )
+}
+
+type ShippingLoad =
+  | { state: 'loading' }
+  | { state: 'error'; code: string }
+  | { state: 'ready'; data: ShippingCost }
+
+// What one delivery costs the owner (M-2.4). Shopify does not know what the courier
+// charges the store, so the owner enters it; the Profit screen uses it for the
+// contribution margin. It loads on its own: if it fails, the costs list still works.
+function ShippingCostSection({ storeId }: { storeId: string }) {
+  const { t, i18n } = useTranslation()
+  const lang = i18n.language
+  const [load, setLoad] = useState<ShippingLoad>({ state: 'loading' })
+  const [typed, setTyped] = useState('') // kept as text, never turned into a number
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getShippingCost(storeId).then(
+      (data) => {
+        if (cancelled) return
+        setLoad({ state: 'ready', data })
+        setTyped(data.cost ?? '')
+      },
+      (e) => {
+        if (!cancelled) setLoad({ state: 'error', code: e instanceof ApiError ? e.code : 'unknown' })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [storeId])
+
+  function errorText(code: string): string {
+    return t(`costs.errors.${code}`, { defaultValue: t('costs.errors.unknown') })
+  }
+
+  if (load.state === 'loading') return <p>{t('costs.loading')}</p>
+  if (load.state === 'error') return <p role="alert">{errorText(load.code)}</p>
+
+  const data = load.data
+  const money = (v: string) => formatMoney(v, data.currency, lang)
+  const moment = (iso: string) => formatMoment(iso, data.timezone, lang)
+  // Newest first. Only dates are compared here, never money.
+  const history = [...data.history].sort((a, b) => Date.parse(b.entered_at) - Date.parse(a.entered_at))
+
+  async function save() {
+    setSaved(false)
+    const code = checkCost(typed) // the same rules as a purchase cost; the API checks again
+    setError(code)
+    if (code) return
+    setBusy(true)
+    try {
+      const fresh = await putShippingCost(storeId, normaliseCost(typed))
+      setLoad({ state: 'ready', data: fresh })
+      setTyped(fresh.cost ?? '')
+      setSaved(true)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.code : 'unknown')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border p-3">
+      <h3 className="text-lg font-semibold">{t('costs.shipping.title')}</h3>
+      <p className="text-sm">{t('costs.shipping.intro', { currency: data.currency })}</p>
+      <p className="text-sm font-medium">
+        {data.cost === null
+          ? t('costs.shipping.none')
+          : t('costs.shipping.current', {
+              cost: money(data.cost),
+              since: data.since === null ? t('costs.fromStart') : t('costs.since', { when: moment(data.since) }),
+            })}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          inputMode="decimal"
+          dir="ltr"
+          autoComplete="off"
+          aria-label={t('costs.shipping.label', { currency: data.currency })}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'shipping-cost-error' : undefined}
+          value={typed}
+          readOnly={busy}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            setError(null)
+            setSaved(false)
+          }}
+          className="w-28 rounded-md border px-2 py-1 text-start"
+        />
+        <Button type="button" size="sm" disabled={busy} onClick={save}>
+          {t('costs.shipping.save')}
+        </Button>
+      </div>
+      {error && (
+        <p id="shipping-cost-error" role="alert" className="text-sm text-destructive">
+          {errorText(error)}
+        </p>
+      )}
+      {saved && <p role="status">{t('costs.shipping.saved')}</p>}
+      {history.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">{t('costs.shipping.history')}</summary>
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b">
+                <th className="p-1 text-start">{t('costs.historyColumns.cost')}</th>
+                <th className="p-1 text-start">{t('costs.historyColumns.from')}</th>
+                <th className="p-1 text-start">{t('costs.historyColumns.to')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((row, i) => (
+                <tr key={i}>
+                  <td className="p-1 text-start whitespace-nowrap">
+                    <span dir="ltr">{money(row.cost)}</span>
+                  </td>
+                  <td className="p-1 text-start">
+                    {row.valid_from === null ? t('costs.fromStartShort') : moment(row.valid_from)}
+                  </td>
+                  <td className="p-1 text-start">{row.valid_to === null ? t('costs.current') : moment(row.valid_to)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
   )
 }

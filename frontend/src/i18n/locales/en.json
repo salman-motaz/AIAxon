@@ -242,7 +242,9 @@
       "cost": "Cost",
       "profit": "Profit",
       "margin": "Margin",
-      "status": "Status"
+      "status": "Status",
+      "contribution": "Contribution margin",
+      "contributionMargin": "Contribution margin %"
     },
     "flag": {
       "loss": "Loss",
@@ -259,9 +261,45 @@
       "cost": "Cost: the purchase cost in force on the sale date, from the Costs screen.",
       "profit": "Profit: revenue minus cost.",
       "margin": "Margin: profit divided by revenue.",
-      "thin": "Thin margin: under {{n}}."
+      "thin": "Thin margin: under {{n}}.",
+      "contribution": "Contribution margin: revenue minus cost, minus returns, plus the cost of returned units back in stock, plus shipping, minus payment fees.",
+      "contributionMargin": "Contribution margin %: contribution margin divided by revenue.",
+      "returns": "Returns: the money refunded for units sold in this period (whatever the return date), without VAT, from the refunds in Shopify.",
+      "restock": "Cost of returned units back in stock: from Shopify's restock info; their purchase cost is added back.",
+      "shipping": "Shipping: what customers paid for shipping (without VAT) minus what one delivery costs you: {{cost}} {{since}}, from the Costs tab.",
+      "shippingNotSet": "Shipping: what customers paid for shipping (without VAT) minus what one delivery costs you. You have not entered a delivery cost yet, so shipping is not included.",
+      "fees": "Payment fees: from Shopify Payments. Other payment providers do not report their fees, so those are not included.",
+      "split": "Shipping and fees belong to a whole order: they are split among the order's products by each product's share of the order's revenue."
     },
-    "notIncluded": "This is profit before returns, shipping and payment fees. Those come later."
+    "notIncluded": "The simple profit does not include returns, shipping and payment fees. The contribution margin includes them where they are known.",
+    "notKnown": "Not known",
+    "notIncludedValue": "Not included",
+    "enterShippingCost": "Enter delivery cost",
+    "breakdown": {
+      "title": "Contribution margin breakdown",
+      "returns": "Returns (subtracted)",
+      "returnedUnits": "Units returned",
+      "restocked": "Cost of returned units back in stock (added back)",
+      "shipping": "Shipping (what the customer paid minus your delivery cost)",
+      "fees": "Payment fees (subtracted)",
+      "show": "Details",
+      "showFor": "Contribution margin details for {{name}}"
+    },
+    "missing": {
+      "cost": "no cost",
+      "restock": "no restock info",
+      "shipping_cost": "without shipping",
+      "payment_fees": "without fees",
+      "refunds": "refunds not tied to a product"
+    },
+    "notes": {
+      "cost": "Some products have no purchase cost, so there is no contribution margin for them or for the total.",
+      "restock": "Some returns have no restock info yet (did the item go back to stock?), so there is no contribution margin for them. A store sync fills it in.",
+      "shippingCost": "Shipping is not included: enter what one delivery costs you.",
+      "shippingOrders": "Shipping is not known for {{n}} of {{total}} orders, so it is not included for them.",
+      "fees": "Payment fees are not known for {{n}} of {{total}} orders (only Shopify Payments reports them), so they are not included for them.",
+      "refunds": "Some refunds are not tied to a product, so the contribution margin can't be calculated for those products."
+    }
   },
   "costs": {
     "title": "Purchase costs",
@@ -333,6 +371,16 @@
       "not_logged_in": "You need to log in.",
       "network": "Cannot reach the server. Try again.",
       "unknown": "Something went wrong. Try again."
+    },
+    "shipping": {
+      "title": "Delivery cost per order",
+      "intro": "What one delivery costs you, without VAT, in the store currency ({{currency}}). It is used for the contribution margin on the Profit tab.",
+      "none": "Not entered yet: shipping is not included in the contribution margin.",
+      "current": "Current: {{cost}} {{since}}",
+      "label": "Delivery cost per order ({{currency}})",
+      "save": "Save delivery cost",
+      "saved": "Delivery cost saved.",
+      "history": "History"
     }
   }
 }

@@ -203,10 +203,11 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
             INSERT INTO core.orders (store_id, platform_id, name, processed_at,
                 platform_created_at, platform_updated_at, cancelled_at, currency,
                 taxes_included, is_test, financial_status, subtotal, total_discounts, shipping,
-                shipping_tax, total_tax, total_price, total_refunded)
+                shipping_tax, total_tax, total_price, total_refunded, shipping_lines,
+                payment_fees, shipping_refunded)
             VALUES (:store, :pid, :name, :processed, :created, :updated, :cancelled, :currency,
                 :taxes_included, :is_test, :status, :subtotal, :discounts, :shipping,
-                :shipping_tax, :tax, :total, :refunded)
+                :shipping_tax, :tax, :total, :refunded, :shipping_lines, :fees, :shipping_refunded)
             ON CONFLICT (store_id, platform_id) DO UPDATE SET
                 name = EXCLUDED.name, processed_at = EXCLUDED.processed_at,
                 platform_created_at = EXCLUDED.platform_created_at,
@@ -217,6 +218,10 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
                 total_discounts = EXCLUDED.total_discounts, shipping = EXCLUDED.shipping,
                 shipping_tax = EXCLUDED.shipping_tax, total_tax = EXCLUDED.total_tax,
                 total_price = EXCLUDED.total_price, total_refunded = EXCLUDED.total_refunded,
+                -- Replaced, not kept: fees can become "not known" again (a later payment
+                -- by another provider), and a stale number would be worse than none.
+                shipping_lines = EXCLUDED.shipping_lines, payment_fees = EXCLUDED.payment_fees,
+                shipping_refunded = EXCLUDED.shipping_refunded,
                 synced_at = now()
             RETURNING id
         """),
@@ -239,6 +244,9 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
             "tax": order.total_tax,
             "total": order.total_price,
             "refunded": order.total_refunded,
+            "shipping_lines": order.shipping_lines,
+            "fees": order.payment_fees,
+            "shipping_refunded": order.shipping_refunded,
         },
     )
 
@@ -275,14 +283,15 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
         await conn.execute(
             text("""
                 INSERT INTO core.refund_lines (store_id, order_id, order_line_id, platform_id,
-                    refund_platform_id, refunded_at, quantity, subtotal, tax)
+                    refund_platform_id, refunded_at, quantity, subtotal, tax, restocked)
                 VALUES (:store, :order,
                     (SELECT id FROM core.order_lines
                      WHERE store_id = :store AND platform_id = :lpid),
-                    :pid, :refund, :refunded_at, :quantity, :subtotal, :tax)
+                    :pid, :refund, :refunded_at, :quantity, :subtotal, :tax, :restocked)
                 ON CONFLICT (store_id, platform_id) DO UPDATE SET
                     refunded_at = EXCLUDED.refunded_at, quantity = EXCLUDED.quantity,
-                    subtotal = EXCLUDED.subtotal, tax = EXCLUDED.tax
+                    subtotal = EXCLUDED.subtotal, tax = EXCLUDED.tax,
+                    restocked = EXCLUDED.restocked
             """),
             {
                 "store": store_id,
@@ -294,5 +303,6 @@ async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) ->
                 "quantity": item.quantity,
                 "subtotal": item.subtotal,
                 "tax": item.tax,
+                "restocked": item.restocked,
             },
         )

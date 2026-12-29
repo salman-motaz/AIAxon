@@ -7,21 +7,38 @@ N full days in the store's time zone, test orders left out.
 
 This file only reads rows and hands them to the pure code: app/profit/profit.py
 (the M-2.1 engine) for each line, app/profit/summary.py for the products, flags and
-totals. Call it inside store_session(store_id): Row-Level Security then shows only
-that store's rows.
+totals, app/profit/contribution.py for the full contribution margin (M-2.4). Call it
+inside store_session(store_id): Row-Level Security then shows only that store's rows.
+
+The contribution margin needs more than the simple profit: each order's shipping,
+shipping lines and payment fees, the returns of the period's orders (whatever the
+return date: returns count in the period of the sale), and the owner's delivery cost
+history (app/costs/shipping.py). The profit decisions (M-2.3) still use the simple
+profit only.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.costs.costs import CostPeriod
+from app.costs.costs import CostPeriod, cost_on
+from app.costs.shipping import shipping_cost_history, shipping_periods
 from app.money.vat import VatRate, rate_on
+from app.profit.contribution import (
+    Contribution,
+    ContributionLine,
+    ContributionOrder,
+    ContributionTotals,
+    ReturnedItem,
+    contribution_totals,
+    product_contributions,
+)
 from app.profit.profit import ProfitLine, ProfitOrder, order_profit
 from app.profit.summary import (
     ProductProfit,
@@ -54,6 +71,11 @@ class ProfitData:
     rates: list[VatRate]  # every VAT rate known (the screen shows those in the period)
     rows: list[ProductProfit]  # one per product sold, worst flag first
     totals: ProfitTotals
+    # Full contribution margin (M-2.4): per product (by ProductProfit.key) and all together.
+    contributions: dict[tuple, Contribution]
+    contribution_totals: ContributionTotals
+    # The owner's current delivery cost (cost, valid_from); None = not entered.
+    shipping_cost: tuple[Decimal, datetime | None] | None
 
 
 async def load_profit(conn: AsyncConnection, now: datetime, days: int) -> ProfitData:
@@ -71,24 +93,47 @@ async def load_profit(conn: AsyncConnection, now: datetime, days: int) -> Profit
     rates = await vat_rates(conn)
     orders, lines = await load_sold_lines(conn, start, end)
     costs = await load_costs(conn)
+    returns = await load_returns_of_sales(conn, start, end)
+    shipping_history = await shipping_cost_history(conn)
+    delivery = shipping_periods(shipping_history)
 
     # The engine needs the cost periods only; the summary also needs their sources.
     periods = {variant: [row.period for row in history] for variant, history in costs.items()}
     sold = []
+    contribution_orders = []
     for order in orders:
         its_lines = lines[order.id]
         profit_order = ProfitOrder(
             processed_at=order.processed_at,
             taxes_included=order.taxes_included,
             vat_rate=rate_on(order.processed_at.astimezone(zone).date(), rates),
-            lines=tuple(line for _, line in its_lines),
+            lines=tuple(line for _, line, _ in its_lines),
         )
         result = order_profit(profit_order, periods)
         # The engine returns the lines in the same order, so each meets its product again.
-        for (product, _), line in zip(its_lines, result.lines, strict=True):
+        contribution_lines = []
+        for (product, _, line_id), line in zip(its_lines, result.lines, strict=True):
             sold.append(SoldProfitLine(product, order.processed_at, line))
+            contribution_lines.append(ContributionLine(product, line, tuple(returns[line_id])))
+        contribution_orders.append(
+            ContributionOrder(
+                taxes_included=order.taxes_included,
+                shipping=order.shipping,
+                shipping_tax=order.shipping_tax,
+                shipping_lines=order.shipping_lines,
+                payment_fees=order.payment_fees,
+                # The delivery cost in force when the order was sold (None = not entered).
+                delivery_cost=cost_on(order.processed_at, delivery),
+                lines=tuple(contribution_lines),
+                cancelled=order.cancelled_at is not None,
+                shipping_refunded=order.shipping_refunded,
+                total_refunded=order.total_refunded,
+            )
+        )
 
     rows = product_profits(sold, costs)
+    contributions = product_contributions(contribution_orders)
+    current = next((row for row in shipping_history if row.valid_to is None), None)
     return ProfitData(
         currency=store["currency"],
         timezone=store["timezone"],
@@ -100,11 +145,14 @@ async def load_profit(conn: AsyncConnection, now: datetime, days: int) -> Profit
         rates=rates,
         rows=rows,
         totals=profit_totals(rows),
+        contributions=contributions,
+        contribution_totals=contribution_totals(contributions.values(), contribution_orders),
+        shipping_cost=None if current is None else (current.cost, current.valid_from),
     )
 
 
 async def load_sold_lines(conn: AsyncConnection, start: datetime, end: datetime):
-    """Orders sold in [start, end) and their lines, each line with its product.
+    """Orders sold in [start, end) and their lines, each as (product, line, line id).
 
     Test orders are left out (as on the stats screen and in Shopify's reports).
     """
@@ -113,7 +161,9 @@ async def load_sold_lines(conn: AsyncConnection, start: datetime, end: datetime)
     orders = (
         await conn.execute(
             text(
-                "SELECT o.id, o.processed_at, o.taxes_included"
+                "SELECT o.id, o.processed_at, o.taxes_included, o.shipping, o.shipping_tax,"
+                " o.shipping_lines, o.payment_fees, o.shipping_refunded, o.total_refunded,"
+                " o.cancelled_at"
                 f" FROM core.orders o WHERE {period_filter}"
             ),
             params,
@@ -122,7 +172,7 @@ async def load_sold_lines(conn: AsyncConnection, start: datetime, end: datetime)
     lines = defaultdict(list)
     for row in await conn.execute(
         text(
-            "SELECT l.order_id, l.variant_id, l.quantity, l.unit_price, l.discount, l.tax,"
+            "SELECT l.id, l.order_id, l.variant_id, l.quantity, l.unit_price, l.discount, l.tax,"
             f" {PRODUCT_COLUMNS}"
             " FROM core.order_lines l"
             " JOIN core.orders o ON o.id = l.order_id"
@@ -134,8 +184,30 @@ async def load_sold_lines(conn: AsyncConnection, start: datetime, end: datetime)
     ):
         product = ProductRef(row.product_id, row.product_platform_id, row.title, row.deleted)
         line = ProfitLine(row.variant_id, row.quantity, row.unit_price, row.discount, row.tax)
-        lines[row.order_id].append((product, line))
+        lines[row.order_id].append((product, line, row.id))
     return orders, lines
+
+
+async def load_returns_of_sales(conn: AsyncConnection, start: datetime, end: datetime):
+    """Returns of the orders SOLD in [start, end), whatever the return date, by order line.
+
+    "Of what I sold in this period, what came back" (M-2.4). A refund line without an
+    order line (none in Shopify, but the column allows it) belongs to no product: left out.
+    """
+    returns = defaultdict(list)
+    for row in await conn.execute(
+        text(
+            "SELECT r.order_line_id, r.quantity, r.subtotal, r.tax, r.restocked"
+            " FROM core.refund_lines r JOIN core.orders o ON o.id = r.order_id"
+            " WHERE NOT o.is_test AND o.processed_at >= :start AND o.processed_at < :end"
+            " AND r.order_line_id IS NOT NULL"
+            " ORDER BY r.refunded_at, r.platform_id"
+        ),
+        {"start": start, "end": end},
+    ):
+        item = ReturnedItem(row.quantity, row.subtotal, row.tax, row.restocked)
+        returns[row.order_line_id].append(item)
+    return returns
 
 
 async def load_costs(conn: AsyncConnection) -> dict[UUID, list[SourcedCost]]:

@@ -13,7 +13,18 @@ formats the answer (app/profit/text.py). Each number comes with its source: the 
 ('store' / 'manual' / 'csv') per product, and the VAT rates of the period.
 
 Profit here = price paid without VAT, after discounts − purchase cost. Returns,
-shipping and fees are NOT in it (full contribution margin, M-2.4).
+shipping and fees are NOT in it. Beside it, each product and the totals have a
+"contribution" (full contribution margin, M-2.4, app/profit/contribution.py):
+
+  amount = revenue − cost − returns + restocked_cost + shipping − payment_fees
+
+"returns" and "payment_fees" are positive amounts that are subtracted; "shipping" is
+the net shipping share (charged − delivery cost) and may be negative. "missing" lists
+what is NOT in the amount: "cost" / "restock" / "refunds" (then amount is null:
+no cost, restock not known, or money refunded that no returned line or refunded
+shipping explains), "shipping_cost" / "payment_fees" (that part is left out, not
+guessed; refunded shipping also leaves the order's shipping out). Returns count in the period of
+the sale. "shipping_cost" (top level) is the owner's current delivery cost.
 
 Money goes out as decimal strings rounded to 0.01 ("14.15") and margins as percent
 strings with one decimal ("14.3"), never as floats. Rounding is only for showing:
@@ -29,6 +40,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter
 
 from app.db import store_session
+from app.profit.contribution import Contribution
 from app.profit.load import load_profit
 from app.profit.summary import THIN_MARGIN, rates_in_period
 from app.profit.text import margin_text, money_or_none, percent_text
@@ -36,6 +48,20 @@ from app.stats.routes import Days, Now, money_text, utc_text
 from app.stores.routes import Account, Engine, member_store_or_404
 
 router = APIRouter(tags=["profit"])
+
+
+def contribution_json(contribution: Contribution) -> dict:
+    """One product's (or all products') contribution margin, money as 0.01 strings."""
+    return {
+        "returns": money_or_none(contribution.returns),
+        "returned_units": contribution.returned_units,
+        "restocked_cost": money_or_none(contribution.restocked_cost),
+        "shipping": money_or_none(contribution.shipping),
+        "payment_fees": money_or_none(contribution.payment_fees),
+        "amount": money_or_none(contribution.amount),
+        "margin": margin_text(contribution.margin),
+        "missing": list(contribution.missing),
+    }
 
 
 @router.get("/stores/{store_id}/profit")
@@ -51,6 +77,8 @@ async def store_profit(
         data = await load_profit(conn, now, days)
     first, last, totals = data.first, data.last, data.totals
     zone = ZoneInfo(data.timezone)
+    shipping_cost = data.shipping_cost or (None, None)
+    all_contribution = data.contribution_totals
 
     return {
         "currency": data.currency,
@@ -69,6 +97,11 @@ async def store_profit(
             {"valid_from": rate.valid_from.isoformat(), "rate": percent_text(rate.rate)}
             for rate in rates_in_period(first, last, data.rates)
         ],
+        # What one delivery costs the owner now (entered on the Costs screen); null = not set.
+        "shipping_cost": {
+            "cost": money_or_none(shipping_cost[0]),
+            "since": utc_text(shipping_cost[1]),  # null = from the start (or not set)
+        },
         "totals": {
             "revenue": money_text(totals.revenue),
             "cost": money_or_none(totals.cost),
@@ -78,6 +111,12 @@ async def store_profit(
             "products": totals.products,
             "products_without_cost": totals.products_without_cost,
             "products_needing_cost": totals.products_needing_cost,
+            "contribution": {
+                **contribution_json(all_contribution.sums),
+                "orders": all_contribution.orders,
+                "orders_without_fees": all_contribution.orders_without_fees,
+                "orders_without_shipping": all_contribution.orders_without_shipping,
+            },
         },
         "products": [
             {
@@ -94,6 +133,7 @@ async def store_profit(
                 "cost_sources": list(row.cost_sources),
                 # The variants to ask a cost for: the screen links them to the Costs tab.
                 "missing_variants": [str(variant) for variant in row.missing_variants],
+                "contribution": contribution_json(data.contributions[row.key]),
             }
             for row in data.rows
         ],

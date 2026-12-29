@@ -94,6 +94,7 @@ def order(
     refunded: str = "0.0",
     test: bool = False,
     updated_at: str = "2026-12-11T18:17:15Z",
+    transactions: list | None = None,
 ) -> dict:
     return {
         "id": f"gid://shopify/Order/{n}",
@@ -117,10 +118,35 @@ def order(
         ),
         "lineItems": page(lines),
         "refunds": refunds or [],
+        "transactions": transactions or [],
     }
 
 
-def refund(n: int, line_n: int, qty: int, subtotal: str, tax: str, created_at: str) -> dict:
+def transaction(
+    kind: str = "SALE",
+    gateway: str = "shopify_payments",
+    fees: tuple[str, ...] = (),
+    status: str = "SUCCESS",
+) -> dict:
+    """A payment of the order. `fees` is filled by Shopify only for Shopify Payments."""
+    return {
+        "kind": kind,
+        "status": status,
+        "gateway": gateway,
+        "fees": [{"amount": {"amount": fee, "currencyCode": "ILS"}} for fee in fees],
+    }
+
+
+def refund(
+    n: int,
+    line_n: int,
+    qty: int,
+    subtotal: str,
+    tax: str,
+    created_at: str,
+    restock: str | None = "RETURN",  # Shopify's restockType; None = field not sent
+    shipping: tuple[str, str] | None = None,  # refunded shipping (subtotal, tax)
+) -> dict:
     return {
         "id": f"gid://shopify/Refund/{n}",
         "createdAt": created_at,
@@ -132,8 +158,14 @@ def refund(n: int, line_n: int, qty: int, subtotal: str, tax: str, created_at: s
                     "lineItem": {"id": f"gid://shopify/LineItem/{line_n}"},
                     "subtotalSet": money(subtotal),
                     "totalTaxSet": money(tax),
+                    "restockType": restock,
                 }
             ]
+        ),
+        "refundShippingLines": page(
+            [{"subtotalAmountSet": money(shipping[0]), "taxAmountSet": money(shipping[1])}]
+            if shipping
+            else []
         ),
     }
 

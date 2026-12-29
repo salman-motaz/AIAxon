@@ -76,6 +76,33 @@ async def test_sync_saves_raw_and_cleaned_data(setup, test_db):
 
 
 @pytest.mark.anyio
+async def test_returns_shipping_and_fees_are_saved_and_updated(setup, test_db):
+    """M-2.4: restock of each return, shipping lines and payment fees of each order."""
+    _, shopify, run, _ = setup
+    # #1002 paid by Shopify Payments (fee 2.30); #1001 by bank transfer (fee not known).
+    shopify.orders[0]["transactions"] = [fx.transaction("SALE", gateway="manual")]
+    shopify.orders[1]["transactions"] = [fx.transaction("SALE", fees=("2.30",))]
+    await run()
+    sql = "SELECT name, shipping_lines, payment_fees FROM core.orders ORDER BY name"
+    assert query(test_db, sql) == [
+        ("#1001", 0, None),
+        ("#1002", 1, Decimal("2.3000")),
+        ("#1003", 0, None),
+    ]
+    assert query(test_db, "SELECT restocked FROM core.refund_lines") == [(True,)]
+    # #1002's refund gave back the shirt, not the shipping: 0 refunded for shipping.
+    sql = "SELECT shipping_refunded FROM core.orders WHERE name = '#1002'"
+    assert query(test_db, sql) == [(Decimal("0.0000"),)]
+
+    # The next sync reads the order again: the new answer replaces the old one.
+    shopify.orders[1]["refunds"][0]["refundLineItems"]["nodes"][0]["restockType"] = "NO_RESTOCK"
+    shopify.orders[1]["transactions"].append(fx.transaction("SALE", gateway="paypal"))
+    await run(now=NOW + timedelta(hours=1))
+    assert query(test_db, "SELECT restocked FROM core.refund_lines") == [(False,)]
+    assert query(test_db, "SELECT payment_fees FROM core.orders WHERE name = '#1002'") == [(None,)]
+
+
+@pytest.mark.anyio
 async def test_orders_are_asked_for_the_last_12_months(setup):
     _, shopify, run, _ = setup
     await run()
