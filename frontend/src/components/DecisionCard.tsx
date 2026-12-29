@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { ActionStatus } from '@/components/ActionStatus'
 import { Button } from '@/components/ui/button'
 import type { Decision, DecisionNumber } from '@/api/decisions'
 
@@ -27,11 +28,30 @@ type Props = {
   error: string | null // translated message, or null
   onApprove: () => void
   onReject: () => void
+  onUndo: () => void // undo the change approving it made in the store (M-3.5)
+  onDone: () => void // "I did it" for an ask-the-owner action
+  onCheck: () => void // read the store again for a needs_check action
+  draftWriter?: boolean // the explanation is the FAKE draft writer's, not an AI model's
 }
 
-export function DecisionCard({ decision, busy, error, onApprove, onReject }: Props) {
+// Shopify names the only variant of a product "Default Title": it says nothing to the owner.
+const NO_VARIANT_NAME = 'Default Title'
+
+export function DecisionCard({
+  decision,
+  busy,
+  error,
+  onApprove,
+  onReject,
+  onUndo,
+  onDone,
+  onCheck,
+  draftWriter = false,
+}: Props) {
   const { t, i18n } = useTranslation()
   const loss = decision.reason === 'loss'
+  const variant =
+    decision.variant_title && decision.variant_title !== NO_VARIANT_NAME ? decision.variant_title : null
 
   return (
     // A loss gets a red border too, but the words in the reason line are what says it
@@ -57,6 +77,14 @@ export function DecisionCard({ decision, busy, error, onApprove, onReject }: Pro
       {(decision.product_title || decision.reason) && (
         <div className="flex flex-wrap items-center gap-2">
           {decision.product_title && <p className="font-medium">{decision.product_title}</p>}
+          {variant && (
+            <span className="text-sm text-muted-foreground">{t('decisions.variantLine', { variant })}</span>
+          )}
+          {decision.related_product_title && (
+            <span className="text-sm">
+              {t('decisions.bundleWith', { product: decision.related_product_title })}
+            </span>
+          )}
           {decision.reason && (
             // Unknown reason (newer API): show the raw code instead of crashing.
             <span
@@ -80,12 +108,34 @@ export function DecisionCard({ decision, busy, error, onApprove, onReject }: Pro
         ))}
       </dl>
 
+      {decision.season_unknown && (
+        // Words, not colour only: the order was not checked against a season.
+        <p role="note" className="rounded bg-muted px-2 py-1 text-sm">
+          {t('decisions.notes.season_unknown')}
+        </p>
+      )}
+
       {decision.explanation && <p>{decision.explanation}</p>}
+      {decision.explanation && draftWriter && (
+        <p role="note" className="text-xs text-muted-foreground">
+          {t('decisions.notes.draft_writer')}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
+      )}
+
+      {decision.action && (
+        <ActionStatus
+          action={decision.action}
+          busy={busy}
+          onUndo={onUndo}
+          onDone={onDone}
+          onCheck={onCheck}
+        />
       )}
 
       {decision.status === 'pending' && (

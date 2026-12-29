@@ -7,7 +7,7 @@ import pytest
 
 from app.config import get_settings
 from app.llm.base import LLMError
-from app.llm.explain import InventedNumberError, explain
+from app.llm.explain import InventedNumberError, PromiseWordsError, explain
 from app.llm.fake import DraftLLM, FakeLLM
 from app.llm.number_check import invented_numbers, numbers_in
 from app.llm.provider import get_llm
@@ -151,3 +151,21 @@ def test_an_unknown_provider_is_refused():
     settings = get_settings().model_copy(update={"llm_provider": "gpt-maybe"})
     with pytest.raises(ValueError, match="unknown llm_provider"):
         get_llm(settings)
+
+
+# ---- promise words (final review I-3: every LLM text, intent §10) ----
+
+
+@pytest.mark.anyio
+async def test_a_promise_is_refused_even_when_every_number_is_allowed():
+    # the review's example: 84 is an allowed number, "מובטח" (guaranteed) is a promise
+    llm = FakeLLM("עם ההנחה הזו המלאי ייגמר תוך 84 ימים, מובטח")
+    with pytest.raises(PromiseWordsError) as refused:
+        await explain(llm, "prompt", [84])
+    assert refused.value.words == ["מובטח"]
+    assert "ייגמר" not in str(refused.value)  # the matched word only, never the text
+
+
+@pytest.mark.anyio
+async def test_a_plain_explanation_passes_both_checks():
+    assert await explain(FakeLLM("Order 66 today."), "prompt", [66]) == "Order 66 today."

@@ -5,10 +5,17 @@ import { ApiError, finishConnect } from '@/api/decisions'
 import { acceptInvite, previewInvite } from '@/api/members'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { DecisionsList } from '@/components/DecisionsList'
+import { DemoStoreBanner } from '@/components/DemoStoreBanner'
 import { LoginScreen } from '@/components/LoginScreen'
 import { MembersPanel } from '@/components/MembersPanel'
+import { ActionsScreen } from '@/components/ActionsScreen'
 import { CostsScreen } from '@/components/CostsScreen'
+import { EvidenceScreen } from '@/components/EvidenceScreen'
+import { InvoicesScreen } from '@/components/InvoicesScreen'
 import { ProfitScreen } from '@/components/ProfitScreen'
+import { PromoteScreen } from '@/components/PromoteScreen'
+import { SeasonsScreen } from '@/components/SeasonsScreen'
+import { SettingsScreen } from '@/components/SettingsScreen'
 import { StatsScreen } from '@/components/StatsScreen'
 import { Button } from '@/components/ui/button'
 
@@ -26,9 +33,16 @@ type InviteStep =
   | { step: 'dismissed' }
 
 // The screens of a logged-in user, in tab order. Statistics comes first: it is what the
-// owner looks at most (intent §8). Profit comes next, then Costs: without them there is no profit.
-const TABS = ['stats', 'profit', 'costs', 'decisions', 'team'] as const
+// owner looks at most (intent §8), then the decisions. Profit comes before Costs, which it
+// needs. The order is the one in docs/prototype/plans/00-architecture.md.
+const TABS = ['stats', 'decisions', 'profit', 'costs', 'seasons', 'promote', 'invoices', 'actions', 'evidence', 'settings', 'team'] as const
 type Tab = (typeof TABS)[number]
+
+// The alert emails link to ?tab=decisions (S-3.5). Anything else opens the first tab.
+function tabFromAddress(): Tab {
+  const wanted = new URLSearchParams(window.location.search).get('tab')
+  return TABS.find((name) => name === wanted) ?? 'stats'
+}
 
 // An invite link (?invite=<value>, M-1.2) may be opened by someone not logged in yet.
 // The value is kept in sessionStorage (this tab only, gone when it closes) so it survives
@@ -82,7 +96,7 @@ function App() {
   const [inviteStep, setInviteStep] = useState<InviteStep | null>(null)
   // Changing it reloads the store screens (a store was connected or joined).
   const [storesVersion, setStoresVersion] = useState(0)
-  const [tab, setTab] = useState<Tab>('stats')
+  const [tab, setTab] = useState<Tab>(tabFromAddress)
 
   useEffect(() => {
     let cancelled = false
@@ -243,6 +257,8 @@ function App() {
       )}
       {session.state === 'loggedIn' && (
         <section className="flex w-full max-w-2xl flex-col gap-4 text-start">
+          {/* A new key after connecting or joining a store checks the chosen store again. */}
+          <DemoStoreBanner key={`demo-${storesVersion}`} />
           {/* Plain buttons with aria-pressed (like the language switcher): simple, and a
               screen reader says which screen is open. */}
           <nav aria-label={t('nav.label')} className="flex flex-wrap gap-2 border-b pb-2">
@@ -265,10 +281,18 @@ function App() {
           {/* A missing cost is entered on the Costs screen: the profit screen sends the owner there. */}
           {tab === 'profit' && <ProfitScreen key={`profit-${storesVersion}`} onEnterCosts={() => setTab('costs')} />}
           {tab === 'costs' && <CostsScreen key={`costs-${storesVersion}`} />}
+          {tab === 'seasons' && <SeasonsScreen key={`seasons-${storesVersion}`} />}
+          {tab === 'promote' && <PromoteScreen key={`promote-${storesVersion}`} />}
+          {tab === 'invoices' && <InvoicesScreen key={`invoices-${storesVersion}`} />}
+          {tab === 'actions' && <ActionsScreen key={`actions-${storesVersion}`} />}
+          {tab === 'evidence' && (
+            <EvidenceScreen key={`evidence-${storesVersion}`} onOpenDecisions={() => setTab('decisions')} />
+          )}
+          {tab === 'settings' && <SettingsScreen key={`settings-${storesVersion}`} />}
           {tab === 'decisions' && (
             <>
               <h2 className="text-2xl font-semibold">{t('decisions.title')}</h2>
-              <DecisionsList key={`decisions-${storesVersion}`} />
+              <DecisionsList key={`decisions-${storesVersion}`} onOpenSeasons={() => setTab('seasons')} />
             </>
           )}
           {tab === 'team' && <MembersPanel key={`members-${storesVersion}`} />}

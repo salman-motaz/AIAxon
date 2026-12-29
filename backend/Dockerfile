@@ -10,6 +10,12 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# Invoice reading (S-4.2): Tesseract with Hebrew for images, poppler to turn PDF pages
+# into images (pdf2image). Without them the app uses the FAKE reader (app/invoices/).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-heb poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Install dependencies first: this layer is cached until pyproject.toml or uv.lock change.

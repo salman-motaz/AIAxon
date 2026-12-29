@@ -14,6 +14,11 @@ function decision(over: object = {}) {
     product_id: null,
     product_title: null,
     reason: null,
+    variant_id: null,
+    variant_title: null,
+    related_product_id: null,
+    related_product_title: null,
+    season_unknown: false,
     numbers: [
       { name: 'price_with_vat', value: '117.00', unit: 'ILS' },
       { name: 'price_without_vat', value: '99.15', unit: 'ILS' },
@@ -28,6 +33,7 @@ function decision(over: object = {}) {
     status: 'pending',
     created_at: '2026-12-01T00:00:00Z',
     decided_at: null,
+    action: null,
     ...over,
   }
 }
@@ -45,15 +51,19 @@ function loggedIn(fake: (url: string, init?: RequestInit) => Promise<Response>) 
     if (url === '/api/auth/me') return json(ACCOUNT)
     if (/\/(members|invites)$/.test(url)) return json([])
     if (url.includes('/stats?')) return json({ detail: 'store_not_found' }, 404) // not shown here
+    if (url.endsWith('/usage/screen')) return json({ recorded: true }) // the usage count
     return fake(url, init)
   })
 }
 
 // Fake fetch: routes by URL; "post" decides the answer to approve / reject.
-function mockApi(opts: { stores?: unknown[]; post?: () => Promise<Response>; list?: unknown[] } = {}) {
+function mockApi(
+  opts: { stores?: unknown[]; post?: () => Promise<Response>; list?: unknown[]; writer?: 'draft' | 'llm' } = {},
+) {
   const fn = loggedIn((url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return opts.post ? opts.post() : json(decision({ status: 'approved' }))
     if (url === '/api/stores') return json(opts.stores ?? [STORE])
+    if (url === '/api/config') return json({ explanations_by: opts.writer ?? 'llm' })
     return json(opts.list ?? [decision()])
   })
   vi.stubGlobal('fetch', fn)
@@ -125,6 +135,17 @@ describe('decisions screen', () => {
     expect(await screen.findByText('weird_name')).toBeInTheDocument()
   })
 
+  it('records that the Decisions screen was opened', async () => {
+    const fn = loggedIn((url: string) => json(url === '/api/stores' ? [STORE] : [decision()]))
+    vi.stubGlobal('fetch', fn)
+    await renderDecisions()
+    await screen.findByText(he.decisions.type.profit)
+    expect(fn).toHaveBeenCalledWith(
+      '/api/stores/s1/usage/screen',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ screen: 'decisions' }) }),
+    )
+  })
+
   it('approve calls POST .../approve and shows the new status', async () => {
     const fn = mockApi()
     await renderDecisions()
@@ -147,6 +168,8 @@ describe('decisions screen', () => {
     const fn = loggedIn((url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ detail: 'decision_already_decided' }, 409)
       if (url === '/api/stores') return json([STORE])
+      if (url.endsWith('/seasons')) return json({ default_lead_time_days: 7, unconfirmed_count: 0, products: [] })
+      if (url === '/api/config') return json({ explanations_by: 'llm' })
       listCalls += 1
       // First load: pending. After the 409 we reload: someone already approved it.
       return json([decision(listCalls === 1 ? {} : { status: 'approved', decided_at: '2026-12-02T00:00:00Z' })])
@@ -273,6 +296,129 @@ describe('decisions screen', () => {
     expect(screen.getByText('מטריה כחולה')).toBeInTheDocument()
   })
 
+  // S-3.4 / M-3.4: a reorder for one variant and a bundle with its partner, as the jobs send them.
+  const reorder = decision({
+    id: 'd4',
+    type: 'reorder',
+    product_id: 'p2',
+    product_title: 'חולצת קיץ',
+    reason: 'reorder_capped',
+    variant_id: 'v2',
+    variant_title: 'L / כחול',
+    numbers: [
+      { name: 'units_in_stock', value: '0', unit: 'units' },
+      { name: 'daily_forecast', value: '9.50', unit: 'units' },
+      { name: 'days_of_cover', value: '0.0', unit: 'days' },
+      { name: 'supplier_lead_time', value: '7', unit: 'days' },
+      { name: 'cover_target', value: '14', unit: 'days' },
+      { name: 'days_to_season_end', value: '10', unit: 'days' },
+      { name: 'order_quantity', value: '38', unit: 'units' },
+    ],
+    confidence: 'medium',
+  })
+  const bundle = decision({
+    id: 'd5',
+    type: 'dead_stock',
+    product_id: 'p3',
+    product_title: 'כיסוי לטלפון',
+    reason: 'bundle',
+    related_product_id: 'p4',
+    related_product_title: 'מטען מהיר',
+    numbers: [
+      { name: 'days_without_sale', value: '374', unit: 'days' },
+      { name: 'units_in_stock', value: '8', unit: 'units' },
+      { name: 'bundle_cost', value: '75.00', unit: 'ILS' },
+      { name: 'lowest_sensible_price', value: '105.00', unit: 'ILS' },
+      { name: 'bundle_price', value: '126.00', unit: 'ILS' },
+      { name: 'separate_price', value: '148.00', unit: 'ILS' },
+      { name: 'min_margin', value: '15', unit: 'percent' },
+    ],
+  })
+
+  it('shows a reorder card with its variant and a bundle card with its partner', async () => {
+    mockApi({ list: [reorder, bundle] })
+    await renderDecisions()
+    const reorderCard = (await screen.findByText('חולצת קיץ')).closest('article')!
+    expect(reorderCard).toHaveTextContent(he.decisions.type.reorder)
+    expect(reorderCard).toHaveTextContent(he.decisions.reason.reorder_capped)
+    expect(reorderCard).toHaveTextContent('וריאנט: L / כחול')
+    expect(valueOf(he.decisions.numbers.days_to_season_end)).toBe('10')
+    expect(valueOf(he.decisions.numbers.order_quantity)).toBe('38')
+    expect(valueOf(he.decisions.numbers.daily_forecast)).toBe('9.50')
+
+    const bundleCard = screen.getByText('כיסוי לטלפון').closest('article')!
+    expect(bundleCard).toHaveTextContent(he.decisions.type.dead_stock)
+    expect(bundleCard).toHaveTextContent(he.decisions.reason.bundle)
+    expect(bundleCard).toHaveTextContent('בחבילה עם: מטען מהיר')
+    expect(valueOf(he.decisions.numbers.bundle_price)).toContain('126.00')
+    expect(valueOf(he.decisions.numbers.separate_price)).toContain('148.00')
+    expect(valueOf(he.decisions.numbers.min_margin)).toBe('15%')
+  })
+
+  it('says the season is not confirmed when the product has no season tag', async () => {
+    mockApi({ list: [decision({ ...reorder, reason: 'reorder', confidence: 'low', season_unknown: true })] })
+    await renderDecisions()
+    const card = (await screen.findByText('חולצת קיץ')).closest('article')!
+    expect(card).toHaveTextContent(he.decisions.notes.season_unknown)
+    expect(card).toHaveTextContent(he.decisions.confidence.low)
+  })
+
+  it('shows no season note for a tagged product', async () => {
+    mockApi({ list: [reorder] })
+    await renderDecisions()
+    await screen.findByText('חולצת קיץ')
+    expect(screen.queryByText(he.decisions.notes.season_unknown)).not.toBeInTheDocument()
+  })
+
+  // Phase-3 review I-1: the products whose season the owner has not confirmed.
+  function mockSeasons(count: number) {
+    const fn = loggedIn((url: string) => {
+      if (url === '/api/stores') return json([STORE])
+      if (url.endsWith('/seasons'))
+        return json({ default_lead_time_days: 7, unconfirmed_count: count, products: [] })
+      return json([reorder])
+    })
+    vi.stubGlobal('fetch', fn)
+    return fn
+  }
+
+  it('shows a banner with the count of unconfirmed seasons and opens the Seasons tab', async () => {
+    mockSeasons(3)
+    await renderDecisions()
+    const banner = await screen.findByRole('status')
+    expect(banner).toHaveTextContent(he.decisions.seasonsBanner.text_other.replace('{{count}}', '3'))
+    fireEvent.click(screen.getByRole('button', { name: he.decisions.seasonsBanner.open }))
+    expect(await screen.findByRole('button', { name: he.nav.seasons, pressed: true })).toBeInTheDocument()
+  })
+
+  it('shows no banner when every season is confirmed', async () => {
+    const fn = mockSeasons(0)
+    await renderDecisions()
+    await screen.findByText('חולצת קיץ')
+    await waitFor(() => expect(fn.mock.calls.map((c) => c[0])).toContain('/api/stores/s1/seasons'))
+    expect(screen.queryByText(he.decisions.seasonsBanner.open)).not.toBeInTheDocument()
+  })
+
+  it('hides the "Default Title" of a product with one variant', async () => {
+    mockApi({ list: [decision({ ...reorder, variant_title: 'Default Title' })] })
+    await renderDecisions()
+    const card = (await screen.findByText('חולצת קיץ')).closest('article')!
+    expect(card).not.toHaveTextContent('Default Title')
+  })
+
+  it('every new reason and number has a label in he, ar and en', async () => {
+    const en = (await import('@/i18n/locales/en.json')).default
+    const names = [...reorder.numbers, ...bundle.numbers].map((n) => n.name)
+    const more = ['recent_daily_rate', 'short_cover_days', 'current_price', 'suggested_price', 'discount_percent', 'cost']
+    for (const locale of [he, ar, en]) {
+      for (const reason of ['reorder', 'reorder_capped', 'discount', 'bundle']) {
+        expect(locale.decisions.reason).toHaveProperty(reason)
+      }
+      for (const name of [...names, ...more]) expect(locale.decisions.numbers).toHaveProperty(name)
+      expect(locale.decisions.notes.season_unknown).not.toMatch(/[0-9]/) // number-free
+    }
+  })
+
   it('a decision without product or reason renders as before', async () => {
     mockApi()
     await renderDecisions()
@@ -280,5 +426,93 @@ describe('decisions screen', () => {
     expect(card.querySelectorAll('p')).toHaveLength(0)
     expect(screen.queryByText(he.decisions.reason.loss)).not.toBeInTheDocument()
     expect(screen.queryByText(he.decisions.reason.thin_margin)).not.toBeInTheDocument()
+  })
+
+  // M-3.5: approving carries the decision out; the card shows what happened in the store.
+  it('after approve the card shows the change and undo puts it back', async () => {
+    const done = { id: 'a1', kind: 'discount', status: 'done', error: null }
+    const fetchMock = mockApi({
+      list: [decision({ type: 'dead_stock', reason: 'discount' })],
+      post: () => json(decision({ type: 'dead_stock', reason: 'discount', status: 'approved', action: done })),
+    })
+    await renderDecisions()
+    fireEvent.click(await screen.findByRole('button', { name: he.decisions.approve }))
+    expect(await screen.findByText(he.actions.status.done)).toBeInTheDocument()
+
+    fetchMock.mockImplementation((url: string) =>
+      url.endsWith('/actions/a1/undo')
+        ? json({ ...done, status: 'undone' })
+        : json({ detail: 'unexpected' }, 500),
+    )
+    fireEvent.click(screen.getByRole('button', { name: he.actions.undo }))
+
+    expect(await screen.findByText(he.actions.status.undone)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: he.actions.undo })).not.toBeInTheDocument()
+  })
+
+  it('a change switched off for the store says so in words', async () => {
+    const failed = { id: 'a1', kind: 'discount', status: 'failed', error: 'executor_disabled' }
+    mockApi({ list: [decision({ status: 'approved', action: failed })] })
+    await renderDecisions()
+    expect(await screen.findByText(he.actions.errors.executor_disabled)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: he.actions.undo })).not.toBeInTheDocument()
+  })
+
+  it('an ask-the-owner action has "I did it"', async () => {
+    const waiting = { id: 'a2', kind: 'ask_owner', status: 'waiting_owner', error: null }
+    const fetchMock = mockApi({
+      list: [decision({ type: 'reorder', status: 'approved', action: waiting })],
+      post: () => json({ ...waiting, status: 'owner_done' }),
+    })
+    await renderDecisions()
+    fireEvent.click(await screen.findByRole('button', { name: he.actions.iDidIt }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/stores/s1/actions/a2/done', { method: 'POST' }),
+    )
+    expect(await screen.findByText(he.actions.status.owner_done)).toBeInTheDocument()
+  })
+
+  it('a refused undo shows the translated reason on the card', async () => {
+    const done = { id: 'a1', kind: 'discount', status: 'done', error: null }
+    mockApi({
+      list: [decision({ status: 'approved', action: done })],
+      post: () => json({ detail: 'changed_since' }, 409),
+    })
+    await renderDecisions()
+    fireEvent.click(await screen.findByRole('button', { name: he.actions.undo }))
+    expect((await screen.findByRole('alert')).textContent).toBe(he.actions.errors.changed_since)
+  })
+})
+
+// Final review I-6: fakes are labelled on screen.
+describe('fake labels', () => {
+  const explained = decision({ explanation: 'המוצר נמכר בהפסד.' })
+
+  it('says an explanation was written by the draft writer, not an AI model', async () => {
+    mockApi({ list: [explained], writer: 'draft' })
+    await renderDecisions()
+    expect(await screen.findByText(he.decisions.notes.draft_writer)).toBeInTheDocument()
+  })
+
+  it('says nothing more when a real model writes the explanations', async () => {
+    mockApi({ list: [explained], writer: 'llm' })
+    await renderDecisions()
+    await screen.findByText('המוצר נמכר בהפסד.')
+    expect(screen.queryByText(he.decisions.notes.draft_writer)).not.toBeInTheDocument()
+  })
+
+  it('shows the demo-store banner on every screen for a demo store', async () => {
+    mockApi({ stores: [{ ...STORE, platform: 'demo' }] })
+    render(<App />)
+    expect(await screen.findByText(he.app.demoBanner)).toBeInTheDocument() // statistics
+    fireEvent.click(screen.getByRole('button', { name: he.nav.decisions }))
+    expect(await screen.findByText(he.app.demoBanner)).toBeInTheDocument()
+  })
+
+  it('shows no demo banner for a real store', async () => {
+    mockApi()
+    await renderDecisions()
+    await screen.findByText(he.decisions.type.profit)
+    expect(screen.queryByText(he.app.demoBanner)).not.toBeInTheDocument()
   })
 })

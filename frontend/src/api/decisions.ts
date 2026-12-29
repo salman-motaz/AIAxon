@@ -1,4 +1,5 @@
 // Calls to the backend API. The browser uses "/api/..." and Vite forwards it (see vite.config.ts).
+import type { ActionBrief } from '@/api/actions'
 
 export type DecisionType = 'reorder' | 'profit' | 'dead_stock' | 'promote'
 export type Unit = 'ILS' | 'units' | 'days' | 'percent'
@@ -14,13 +15,21 @@ export type Decision = {
   type: DecisionType
   product_id: string | null // the product the decision is about; null when it is not about one product
   product_title: string | null // the product's current title (it may have changed since the decision was made)
-  reason: string | null // why, inside the type; for 'profit': 'loss' or 'thin_margin'. A string, not a fixed list, so a new reason from the API does not break the screen
+  reason: string | null // why, inside the type: 'loss', 'thin_margin', 'reorder', 'reorder_capped', 'discount', 'bundle'... A string, not a fixed list, so a new reason from the API does not break the screen
+  variant_id: string | null // reorder decisions are per variant (size, colour); null otherwise
+  variant_title: string | null
+  related_product_id: string | null // a bundle's partner: the product sold together with this one
+  related_product_title: string | null
+  season_unknown: boolean // a reorder for a product with no season tag: the guard could not check the season
   numbers: DecisionNumber[] // in reading order
   explanation: string | null
   confidence: 'low' | 'medium' | 'high'
   status: 'pending' | 'approved' | 'rejected'
   created_at: string
   decided_at: string | null
+  // What approving it did in the store (M-3.5); null when nothing (pending, rejected, or no
+  // change needed). The approve answer carries the full action, a superset of this.
+  action: ActionBrief | null
 }
 
 export type Store = {

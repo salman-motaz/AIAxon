@@ -238,3 +238,71 @@ class StorePlatform(Protocol):
 
     async def ensure_webhooks(self, store_id: str, token: TokenProvider, url: str) -> list[str]:
         """Subscribe the store to our webhooks at `url` (once). Returns the topics added."""
+
+
+# ---- Changing the store (M-3.5). Only the executor (app/actions/executor.py) uses this,
+# and only after the owner approved a decision. ----
+
+
+class PlatformWriteError(Exception):
+    """The platform refused or failed a change. The message never contains a token."""
+
+
+@dataclass(frozen=True)
+class PriceData:
+    """A variant's price now, read from the platform itself (not our copy)."""
+
+    price: Decimal
+    compare_at_price: Decimal | None  # the "was" price; None = empty
+    currency: str | None = None  # the platform's currency for it; None = the store's own
+
+
+@dataclass(frozen=True)
+class BundleRef:
+    """The product the platform made for a bundle: what undo deletes and checks."""
+
+    product_ref: str
+    variant_ref: str
+
+
+@dataclass(frozen=True)
+class BundleData:
+    """A bundle product as the platform has it now (undo compares it with what we made)."""
+
+    title: str
+    status: str  # DRAFT / ACTIVE / ARCHIVED
+    prices: tuple[Decimal, ...]  # one per variant; we make exactly one
+
+
+class StoreWriter(Protocol):
+    """Writes to one store, bound to it (and its token) when it is made.
+
+    Every id is the platform's own id (core.variants.platform_id ...). A bundle is made
+    in steps (create as a draft -> price -> publish) so the executor can save its id
+    before anything else and delete it if a later step fails.
+    """
+
+    async def read_variant_price(self, variant_id: str) -> PriceData | None:
+        """The variant's price now; None if it no longer exists."""
+
+    async def set_variant_price(
+        self, product_id: str, variant_id: str, price: Decimal, compare_at_price: Decimal | None
+    ) -> None:
+        """Set both fields exactly (None empties compare_at). PlatformWriteError if refused."""
+
+    async def create_bundle(
+        self, title: str, product_ids: list[str], product_titles: list[str]
+    ) -> BundleRef:
+        """A new DRAFT product (not for sale yet), tagged, listing the products."""
+
+    async def set_bundle_price(self, ref: BundleRef, price: Decimal) -> None:
+        """Its one variant at `price`, not counting stock (sold from the two products')."""
+
+    async def publish_bundle(self, ref: BundleRef) -> None:
+        """Make it ACTIVE (for sale)."""
+
+    async def read_bundle(self, ref: BundleRef) -> BundleData | None:
+        """The bundle now; None if it no longer exists."""
+
+    async def delete_bundle(self, ref: BundleRef) -> None:
+        """Delete a product made by create_bundle (never any other product)."""

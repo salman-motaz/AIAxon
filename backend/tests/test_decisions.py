@@ -130,7 +130,14 @@ def test_list_returns_only_this_stores_decisions_newest_first(client, test_db, t
         "product_id",
         "product_title",
         "reason",
+        "variant_id",
+        "variant_title",
+        "related_product_id",
+        "related_product_title",
+        "season_unknown",
+        "action",  # M-3.5: what approving it did; None here (pending)
     }
+    assert body[0]["action"] is None
 
 
 def test_list_names_the_product_and_the_reason(client, test_db, two_stores):
@@ -453,3 +460,173 @@ def test_a_deleted_product_takes_its_decisions_with_it(test_db, two_stores):
     with psycopg.connect(test_db.admin) as conn:
         conn.execute("DELETE FROM core.products WHERE id = %s", (lamp,))
     assert saved(test_db, decision) is None
+
+
+# --- decision kinds (S-3.4 / M-3.4, migration 0014): variant, bundle partner ---
+
+
+def add_variant(test_db, store_id, product_id, title="Large"):
+    with psycopg.connect(test_db.admin) as conn:
+        return conn.execute(
+            "INSERT INTO core.variants (store_id, product_id, platform_id, title, price, tracked)"
+            " VALUES (%s, %s, %s, %s, 10, true) RETURNING id",
+            (store_id, product_id, f"v-{uuid4()}", title),
+        ).fetchone()[0]
+
+
+def insert_kind(test_db, store_id, type_, reason, product=None, variant=None, related=None):
+    with psycopg.connect(test_db.admin) as conn:
+        return conn.execute(
+            "INSERT INTO core.decisions (store_id, type, confidence, reason, product_id,"
+            " variant_id, related_product_id) VALUES (%s, %s, 'high', %s, %s, %s, %s)"
+            " RETURNING id",
+            (store_id, type_, reason, product, variant, related),
+        ).fetchone()[0]
+
+
+def test_the_list_names_the_variant_and_the_bundle_partner(client, test_db, two_stores):
+    shirt = add_product(test_db, two_stores.store_a, "Shirt")
+    large = add_variant(test_db, two_stores.store_a, shirt, "Large")
+    case = add_product(test_db, two_stores.store_a, "Phone case")
+    charger = add_product(test_db, two_stores.store_a, "Charger")
+    reorder = insert_kind(test_db, two_stores.store_a, "reorder", "reorder", shirt, large)
+    bundle = insert_kind(test_db, two_stores.store_a, "dead_stock", "bundle", case, None, charger)
+
+    body = {d["id"]: d for d in client.get(url(two_stores.store_a)).json()}
+
+    keys = (
+        "product_title",
+        "variant_id",
+        "variant_title",
+        "related_product_id",
+        "related_product_title",
+    )
+    assert [body[str(reorder)][k] for k in keys] == ["Shirt", str(large), "Large", None, None]
+    assert [body[str(bundle)][k] for k in keys] == [
+        "Phone case",
+        None,
+        None,
+        str(charger),
+        "Charger",
+    ]
+
+
+@pytest.mark.parametrize(
+    "type_, reason, parts",
+    [
+        ("reorder", "loss", "pv"),  # a profit reason on a reorder
+        ("profit", "reorder", "p"),  # a reorder reason on a profit decision
+        ("dead_stock", "reorder_capped", "p"),
+        ("promote", "discount", "p"),
+        ("reorder", "reorder", "p"),  # a reorder with a reason needs its variant
+        ("reorder", "reorder_capped", ""),
+        ("dead_stock", "discount", ""),  # dead stock with a reason needs its product
+        ("dead_stock", "bundle", "p"),  # a bundle needs its partner
+        ("dead_stock", "discount", "pr"),  # only a bundle has a partner
+        ("dead_stock", "bundle", "ps"),  # the partner is never the product itself
+        ("profit", "loss", "pv"),  # a variant only on a reorder
+    ],
+)
+def test_database_refuses_a_decision_of_the_wrong_kind(test_db, two_stores, type_, reason, parts):
+    product = add_product(test_db, two_stores.store_a)
+    variant = add_variant(test_db, two_stores.store_a, product)
+    partner = add_product(test_db, two_stores.store_a, "Partner")
+    related = partner if "r" in parts else product if "s" in parts else None
+    with pytest.raises(CheckViolation):
+        insert_kind(
+            test_db,
+            two_stores.store_a,
+            type_,
+            reason,
+            product if "p" in parts else None,
+            variant if "v" in parts else None,
+            related,
+        )
+
+
+def test_database_accepts_every_kind_of_the_architecture(test_db, two_stores):
+    product = add_product(test_db, two_stores.store_a)
+    variant = add_variant(test_db, two_stores.store_a, product)
+    partner = add_product(test_db, two_stores.store_a, "Partner")
+    store = two_stores.store_a
+    insert_kind(test_db, store, "reorder", "reorder", product, variant)
+    # One pending per variant (fix round 1): the other reason on another variant.
+    other = add_variant(test_db, store, product, "Small")
+    insert_kind(test_db, store, "reorder", "reorder_capped", product, other)
+    for reason in ("loss", "thin_margin", "stop_selling", "cost_rise"):
+        insert_kind(test_db, store, "profit", reason, product)
+    insert_kind(test_db, store, "dead_stock", "discount", product)
+    # One pending per product: the bundle on the partner's own card here.
+    insert_kind(test_db, store, "dead_stock", "bundle", partner, None, product)
+    insert_kind(test_db, store, "promote", "promote", product)
+
+
+def test_two_variants_of_one_product_each_have_one_pending_reorder(test_db, two_stores):
+    product = add_product(test_db, two_stores.store_a)
+    small = add_variant(test_db, two_stores.store_a, product, "S")
+    large = add_variant(test_db, two_stores.store_a, product, "L")
+    insert_kind(test_db, two_stores.store_a, "reorder", "reorder", product, small)
+    insert_kind(test_db, two_stores.store_a, "reorder", "reorder", product, large)
+    with pytest.raises(UniqueViolation):
+        insert_kind(test_db, two_stores.store_a, "reorder", "reorder", product, small)
+
+
+def test_a_deleted_variant_or_partner_takes_its_decision_with_it(test_db, two_stores):
+    product = add_product(test_db, two_stores.store_a)
+    variant = add_variant(test_db, two_stores.store_a, product)
+    partner = add_product(test_db, two_stores.store_a, "Partner")
+    reorder = insert_kind(test_db, two_stores.store_a, "reorder", "reorder", product, variant)
+    bundle = insert_kind(
+        test_db, two_stores.store_a, "dead_stock", "bundle", product, None, partner
+    )
+    with psycopg.connect(test_db.admin) as conn:
+        conn.execute("DELETE FROM core.variants WHERE id = %s", (variant,))
+        conn.execute("DELETE FROM core.products WHERE id = %s", (partner,))
+    assert saved(test_db, reorder) is None and saved(test_db, bundle) is None
+
+
+def test_one_pending_dead_stock_decision_per_product_although_it_has_no_variant(
+    test_db, two_stores
+):
+    # variant_id is NULL for dead stock (and profit): the index treats NULLs as equal.
+    product = add_product(test_db, two_stores.store_a)
+    insert_kind(test_db, two_stores.store_a, "dead_stock", "discount", product)
+    with pytest.raises(UniqueViolation):
+        insert_kind(test_db, two_stores.store_a, "dead_stock", "discount", product)
+
+
+@pytest.mark.parametrize(
+    "type_, first, second",
+    [("reorder", "reorder", "reorder_capped"), ("dead_stock", "discount", "bundle")],
+)
+def test_one_pending_question_per_subject_whatever_its_reason(
+    test_db, two_stores, type_, first, second
+):
+    """Fix round 1: a reason flip updates the same row; a second pending row with the
+    other reason is refused by the database."""
+    product = add_product(test_db, two_stores.store_a)
+    variant = add_variant(test_db, two_stores.store_a, product) if type_ == "reorder" else None
+    partner = add_product(test_db, two_stores.store_a, "Partner")
+    related = lambda reason: partner if reason == "bundle" else None  # noqa: E731
+    insert_kind(test_db, two_stores.store_a, type_, first, product, variant, related(first))
+    with pytest.raises(UniqueViolation):
+        insert_kind(test_db, two_stores.store_a, type_, second, product, variant, related(second))
+
+
+def test_profit_still_has_one_pending_per_reason(test_db, two_stores):
+    product = add_product(test_db, two_stores.store_a)
+    insert_kind(test_db, two_stores.store_a, "profit", "loss", product)
+    insert_kind(
+        test_db, two_stores.store_a, "profit", "thin_margin", product
+    )  # allowed, as in 0011
+
+
+def test_season_unknown_is_only_for_reorder(test_db, two_stores):
+    product = add_product(test_db, two_stores.store_a)
+    with psycopg.connect(test_db.admin) as conn:
+        with pytest.raises(CheckViolation):
+            conn.execute(
+                "INSERT INTO core.decisions (store_id, type, confidence, product_id, reason,"
+                " season_unknown) VALUES (%s, 'dead_stock', 'low', %s, 'discount', true)",
+                (two_stores.store_a, product),
+            )

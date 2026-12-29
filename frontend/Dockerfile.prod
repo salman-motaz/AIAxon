@@ -1,0 +1,18 @@
+# Production image for the website: build the React app, then serve the files with nginx.
+# Not deployed yet (prototype); see docs/prototype/HOSTING.md.
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:alpine
+# At start, the nginx image fills ${...} from the environment into this template
+# (only for variables that exist, so nginx's own $uri stays as it is).
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+# API_UPSTREAM: where the backend is, without a trailing slash. PORT: where nginx listens.
+ENV API_UPSTREAM=http://api:8000 \
+    PORT=80
+EXPOSE 80

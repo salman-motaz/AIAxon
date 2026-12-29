@@ -47,8 +47,17 @@ services:
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
       SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
       SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
+      SHOPIFY_WRITE_SCOPES: ${SHOPIFY_WRITE_SCOPES:-}  # empty: never ask a store for write access
+      EXECUTOR_STORES: ${EXECUTOR_STORES:-}  # empty: the executor changes no Shopify store
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-outbox}
+      INVOICE_READER: ${INVOICE_READER:-}  # empty: Tesseract (in the image), else FAKE
+      LLM_PROVIDER: ${LLM_PROVIDER:-draft}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      ADS_PROVIDER: ${ADS_PROVIDER:-}  # empty: no ad results; fake_meta = FAKE numbers
       # Development only — for migrations and tests, never read by the app code:
       ADMIN_DATABASE_URL: postgresql://aiaxon:aiaxon@db:5432/aiaxon  # owner role
       APP_DB_PASSWORD: aiaxon_app  # used once, when the first migration creates aiaxon_app

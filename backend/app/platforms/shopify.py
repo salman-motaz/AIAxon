@@ -28,6 +28,7 @@ from app.platforms.base import (
     WebhookEvent,
 )
 from app.platforms.shopify_data import ShopifyReader, webhook_change
+from app.platforms.shopify_write import ShopifyWriter
 
 # Anchored at both ends, as the docs require: blocks evil.com and a.myshopify.com.evil.com.
 SHOP_PATTERN = re.compile(r"^[a-z0-9][a-z0-9\-]*\.myshopify\.com$")
@@ -36,6 +37,7 @@ MAX_CALLBACK_AGE_SECONDS = 24 * 3600
 
 class ShopifyPlatform:
     name = "shopify"
+    connectable = True  # the owner connects it with OAuth; its data comes from syncs
 
     def __init__(
         self,
@@ -185,3 +187,8 @@ class ShopifyPlatform:
 
     async def ensure_webhooks(self, store_id: str, token: TokenProvider, url: str):
         return await self._reader.ensure_webhooks(store_id, token, url)
+
+    # ---- Changing the store (M-3.5): see shopify_write.py. ----
+
+    def writer(self, store_id: str, token: TokenProvider) -> ShopifyWriter:
+        return ShopifyWriter(self._reader, store_id, token)

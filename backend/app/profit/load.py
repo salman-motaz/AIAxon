@@ -39,6 +39,7 @@ from app.profit.contribution import (
     contribution_totals,
     product_contributions,
 )
+from app.profit.decisions import CostChange
 from app.profit.profit import ProfitLine, ProfitOrder, order_profit
 from app.profit.summary import (
     ProductProfit,
@@ -48,6 +49,7 @@ from app.profit.summary import (
     product_profits,
     profit_totals,
 )
+from app.sales.currency import IN_STORE_CURRENCY
 from app.stats.routes import (
     PRODUCT_COLUMNS,
     PRODUCT_OF_LINE,
@@ -156,7 +158,10 @@ async def load_sold_lines(conn: AsyncConnection, start: datetime, end: datetime)
 
     Test orders are left out (as on the stats screen and in Shopify's reports).
     """
-    period_filter = "NOT o.is_test AND o.processed_at >= :start AND o.processed_at < :end"
+    period_filter = (
+        f"NOT o.is_test AND {IN_STORE_CURRENCY}"
+        " AND o.processed_at >= :start AND o.processed_at < :end"
+    )
     params = {"start": start, "end": end}
     orders = (
         await conn.execute(
@@ -199,7 +204,8 @@ async def load_returns_of_sales(conn: AsyncConnection, start: datetime, end: dat
         text(
             "SELECT r.order_line_id, r.quantity, r.subtotal, r.tax, r.restocked"
             " FROM core.refund_lines r JOIN core.orders o ON o.id = r.order_id"
-            " WHERE NOT o.is_test AND o.processed_at >= :start AND o.processed_at < :end"
+            f" WHERE NOT o.is_test AND {IN_STORE_CURRENCY}"
+            " AND o.processed_at >= :start AND o.processed_at < :end"
             " AND r.order_line_id IS NOT NULL"
             " ORDER BY r.refunded_at, r.platform_id"
         ),
@@ -219,3 +225,29 @@ async def load_costs(conn: AsyncConnection) -> dict[UUID, list[SourcedCost]]:
         period_row = CostPeriod(row.cost, row.valid_from, row.valid_to)
         costs[row.variant_id].append(SourcedCost(period_row, row.source))
     return costs
+
+
+async def load_cost_changes(conn: AsyncConnection) -> list[CostChange]:
+    """Each variant's current cost beside the one before it (S-6.2), for ACTIVE
+    products still in the store. A first cost has nothing before it: not listed.
+    RLS: this store's only."""
+    rows = await conn.execute(
+        text(
+            "SELECT v.product_id, v.id AS variant_id, v.price, c.cost AS new_cost,"
+            " c.valid_from, before.cost AS old_cost"
+            " FROM core.variant_costs c"
+            " JOIN core.variants v ON v.id = c.variant_id"
+            " JOIN core.products p ON p.id = v.product_id"
+            " CROSS JOIN LATERAL (SELECT cost FROM core.variant_costs"
+            "  WHERE variant_id = c.variant_id AND valid_to IS NOT NULL"
+            "  ORDER BY valid_to DESC, valid_from DESC NULLS LAST, created_at DESC"
+            "  LIMIT 1) before"
+            " WHERE c.valid_to IS NULL AND c.valid_from IS NOT NULL"
+            " AND p.status = 'ACTIVE' AND p.deleted_at IS NULL"
+            " ORDER BY v.product_id, v.id"
+        )
+    )
+    return [
+        CostChange(r.product_id, r.variant_id, r.price, r.old_cost, r.new_cost, r.valid_from)
+        for r in rows
+    ]

@@ -23,6 +23,7 @@ from sqlalchemy import text
 
 from app.db import get_engine, store_session
 from app.money.vat import VatRate, rate_on
+from app.sales.currency import IN_STORE_CURRENCY
 from app.sales.totals import LineAmounts, OrderAmounts, ReturnAmounts, SalesTotals, sales_totals
 
 VAT_COUNTRY = "IL"  # the stores are in Israel (intent §3)
@@ -66,9 +67,10 @@ async def load(store_id: UUID):
         orders = (
             (
                 await conn.execute(
-                    text("""
+                    text(f"""
                     SELECT id, processed_at, taxes_included, shipping, shipping_tax
-                    FROM core.orders WHERE NOT is_test AND processed_at >= :since
+                    FROM core.orders o
+                    WHERE NOT is_test AND {IN_STORE_CURRENCY} AND processed_at >= :since
                 """),
                     {"since": since},
                 )
@@ -86,10 +88,11 @@ async def load(store_id: UUID):
         returns = (
             (
                 await conn.execute(
-                    text("""
+                    text(f"""
                     SELECT r.refunded_at, r.quantity, r.subtotal, r.tax, o.taxes_included
                     FROM core.refund_lines r JOIN core.orders o ON o.id = r.order_id
-                    WHERE NOT o.is_test AND r.refunded_at >= :since
+                    WHERE NOT o.is_test AND {IN_STORE_CURRENCY}
+                      AND r.refunded_at >= :since
                 """),
                     {"since": since},
                 )

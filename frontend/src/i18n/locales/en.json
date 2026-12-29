@@ -1,6 +1,7 @@
 {
   "app": {
-    "name": "AIAxon"
+    "name": "AIAxon",
+    "demoBanner": "Demo store — fake data"
   },
   "language": {
     "label": "Language",
@@ -16,6 +17,8 @@
     "approve": "Approve",
     "reject": "Reject",
     "confidenceLine": "Confidence: {{level}}",
+    "variantLine": "Variant: {{variant}}",
+    "bundleWith": "Bundle with: {{product}}",
     "type": {
       "reorder": "Stock and reorder",
       "profit": "Profit per product",
@@ -24,7 +27,14 @@
     },
     "reason": {
       "loss": "Sold at a loss",
-      "thin_margin": "Thin margin"
+      "thin_margin": "Thin margin",
+      "reorder": "Time to reorder",
+      "reorder_capped": "A smaller order",
+      "discount": "Discount for dead stock",
+      "bundle": "Bundle with a product that sells",
+      "promote": "Worth promoting",
+      "stop_selling": "Consider stopping sales",
+      "cost_rise": "Supplier price went up"
     },
     "numbers": {
       "price_with_vat": "Price incl. VAT",
@@ -43,7 +53,24 @@
       "profit": "Profit",
       "margin": "Margin",
       "thin_margin": "Thin-margin limit",
-      "period_days": "Period (days)"
+      "period_days": "Period (days)",
+      "daily_forecast": "Forecast sales per day (units)",
+      "recent_daily_rate": "Sales per day, last week",
+      "cover_target": "Days of stock after the delivery",
+      "days_to_season_end": "Days until the season ends",
+      "current_price": "Current price",
+      "suggested_price": "Suggested price",
+      "discount_percent": "Discount",
+      "min_margin": "Minimum margin",
+      "bundle_cost": "Bundle cost",
+      "bundle_price": "Bundle price",
+      "separate_price": "Price bought separately",
+      "units_sold_30d": "Units sold, last 30 days",
+      "short_cover_days": "Days covered by the smaller order",
+      "contribution": "Contribution margin (all costs known)",
+      "old_cost": "Previous purchase cost",
+      "new_cost": "New purchase cost",
+      "rise_percent": "Cost rise"
     },
     "confidence": {
       "low": "Low",
@@ -61,6 +88,15 @@
       "store_not_found": "The store was not found.",
       "network": "No connection to the server. Try again.",
       "unknown": "Something went wrong. Try again."
+    },
+    "notes": {
+      "season_unknown": "The product's season is not confirmed yet: confirm it on the Seasons screen before ordering.",
+      "draft_writer": "Explanation written by the draft writer (no AI model)"
+    },
+    "seasonsBanner": {
+      "text_one": "1 product has no confirmed season: its reorder suggestions are smaller and less sure.",
+      "text_other": "{{count}} products have no confirmed season: reorder suggestions for them are smaller and less sure.",
+      "open": "Confirm seasons"
     }
   },
   "login": {
@@ -144,7 +180,13 @@
     "profit": "Profit",
     "costs": "Costs",
     "decisions": "Decisions",
-    "team": "Team"
+    "team": "Team",
+    "seasons": "Seasons",
+    "promote": "Promote",
+    "settings": "Settings",
+    "actions": "Changes",
+    "invoices": "Invoices",
+    "evidence": "Evidence"
   },
   "stats": {
     "title": "Statistics",
@@ -326,7 +368,8 @@
     "source": {
       "store": "From the store",
       "manual": "Entered by hand",
-      "csv": "From CSV"
+      "csv": "From CSV",
+      "invoice": "From an invoice"
     },
     "fromStart": "from the start",
     "since": "since {{when}}",
@@ -381,6 +424,389 @@
       "save": "Save delivery cost",
       "saved": "Delivery cost saved.",
       "history": "History"
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "intro": "The recommendations are computed with these numbers.",
+    "fields": {
+      "default_lead_time_days": "Supplier lead time (days)",
+      "cover_target_days": "Stock to have after a delivery (days)",
+      "dead_stock_days": "Dead stock after (days without a sale)",
+      "min_margin_percent": "Minimum margin (%)",
+      "max_discount_percent": "Largest discount (%)"
+    },
+    "help": {
+      "default_lead_time_days": "From ordering at the supplier until the goods arrive. A product can have its own, on the Seasons tab.",
+      "cover_target_days": "How many days of sales an order should cover once it arrives.",
+      "dead_stock_days": "A product in stock with no sale for this long is suggested for a discount or a bundle.",
+      "min_margin_percent": "No discount or bundle goes below this margin. 0 to 90.",
+      "max_discount_percent": "A suggested discount is never larger than this. 1 to 90."
+    },
+    "alerts": "Email me urgent alerts",
+    "save": "Save settings",
+    "saved": "Settings saved.",
+    "errors": {
+      "invalid_default_lead_time_days": "Supplier lead time: a whole number from 1 to 365.",
+      "invalid_cover_target_days": "Stock to have: a whole number from 1 to 365.",
+      "invalid_dead_stock_days": "Days without a sale: a whole number from 1 to 3650.",
+      "invalid_min_margin_percent": "Minimum margin: a number from 0 to 90, at most 2 digits after the point.",
+      "invalid_max_discount_percent": "Largest discount: a number from 1 to 90, at most 2 digits after the point.",
+      "store_not_found": "The store was not found.",
+      "not_logged_in": "You need to log in.",
+      "network": "Cannot reach the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    },
+    "alertsSent": {
+      "title": "Alerts sent",
+      "empty": "No alerts yet. You get one email when a product is about to run out.",
+      "error": "Could not load the alerts.",
+      "kinds": {
+        "run_out": "Running out"
+      }
+    }
+  },
+  "seasons": {
+    "title": "Seasons",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "intro": "Say when each product sells. It stops large orders when a season is about to end. A suggestion is only a guess until you confirm it.",
+    "suggest": "Suggest seasons",
+    "reload": "Reload the list",
+    "queued": "Suggestions are being prepared. Reload the list in a moment.",
+    "empty": "The store has no products yet.",
+    "openCount": "{{open}} of {{total}} products are not confirmed",
+    "onlyOpen": "Only not confirmed",
+    "status": {
+      "none": "No season yet",
+      "suggested": "Suggested: {{season}}. Not confirmed yet.",
+      "confirmed": "Confirmed: {{season}}"
+    },
+    "learned": {
+      "range": "In this store, sales rise ×{{uplift}} in {{from}}–{{to}} (from {{months}} months of sales).",
+      "single": "In this store, sales rise ×{{uplift}} in {{from}} (from {{months}} months of sales).",
+      "used": "Reorder suggestions use these months.",
+      "notUsed": "Confirm the season and the reorder suggestions will use these months.",
+      "noise": "Probably noise (one month only): reorder suggestions do not use it.",
+      "allYear": "You confirmed it sells all year, so reorder suggestions do not use these months."
+    },
+    "choose": "Choose a season",
+    "seasonFor": "Season of {{name}}",
+    "confirm": "Confirm",
+    "confirmFor": "Confirm the season of {{name}}",
+    "leadTime": "Supplier lead time (days)",
+    "leadTimeFor": "Supplier lead time of {{name}} in days",
+    "saveLeadTime": "Save",
+    "saveLeadTimeFor": "Save the lead time of {{name}}",
+    "names": {
+      "winter": "Winter",
+      "summer": "Summer",
+      "ramadan": "Ramadan",
+      "holidays": "Holidays (Passover, Tishrei)",
+      "back_to_school": "Back to school",
+      "all_year": "All year"
+    },
+    "errors": {
+      "invalid_season": "This season is not known.",
+      "invalid_lead_time_days": "Lead time: a whole number from 1 to 365, or empty for the default.",
+      "product_not_found": "This product was not found.",
+      "store_not_found": "The store was not found.",
+      "not_logged_in": "You need to log in.",
+      "network": "Cannot reach the server. Try again.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
+  "actions": {
+    "title": "Changes in the store",
+    "intro": "Everything an approved recommendation changed, newest first. A change can be undone while the store still shows what we set.",
+    "loading": "Loading the changes…",
+    "noStore": "No store is connected yet.",
+    "empty": "Nothing has been changed yet. Approving a discount or a bundle changes the store; other recommendations wait for you to do them.",
+    "undo": "Undo",
+    "iDidIt": "I did it",
+    "steps": "Steps",
+    "priceBefore": "Price before:",
+    "priceAfter": "Price now:",
+    "variantCount": "on {{count}} variants",
+    "bundleLine": "New bundle in the store: {{title}}",
+    "kind": {
+      "price_change": "Price change",
+      "discount": "Discount",
+      "bundle": "Bundle",
+      "ask_owner": "For you to do"
+    },
+    "status": {
+      "planned": "About to change the store",
+      "running": "Changing the store…",
+      "waiting_owner": "Waiting for you: do it yourself, then mark it done.",
+      "done": "Done in the store.",
+      "failed": "Not changed:",
+      "undone": "Undone: the store is back as it was.",
+      "owner_done": "You marked it done.",
+      "needs_check": "Not sure what the store has now. Look at the prices in the store, then check again."
+    },
+    "event": {
+      "created": "Recorded",
+      "snapshot": "Saved the prices before the change",
+      "write": "Changed in the store",
+      "write_failed": "The store refused a change",
+      "restored": "Put back as it was",
+      "restored_failed": "Could not put back",
+      "read_back": "Checked the store",
+      "read_back_mismatch": "The store shows something else",
+      "done": "Done",
+      "failed": "Stopped",
+      "undo_check": "Checked the store before undo",
+      "undo_write": "Put back the old value",
+      "undo_write_failed": "The store refused the undo",
+      "redone": "Set again as before the undo",
+      "undo_refused": "Undo refused",
+      "undone": "Undone",
+      "owner_done": "Marked done by you",
+      "bundle_created": "Bundle made as a draft",
+      "published": "Bundle put on sale",
+      "delete_failed": "The store refused to delete it",
+      "cleanup_failed": "Could not remove the bundle",
+      "needs_check": "Could not tell what the store has",
+      "reconcile_check": "Checked the store again",
+      "reconciled": "Settled from the store",
+      "reconcile_failed": "Still not clear",
+      "redone_failed": "Could not set it again"
+    },
+    "errors": {
+      "executor_disabled": "changes to this store are switched off. Do it yourself in the store.",
+      "changed_since": "The price in the store was changed since our change. Undo would overwrite it, so nothing was changed.",
+      "price_changed": "the price in the store is no longer the one the recommendation was made on.",
+      "variant_missing": "the product no longer exists in the store.",
+      "read_failed": "the store could not be read. Try again later.",
+      "write_failed": "the store refused the change; whatever had changed was put back.",
+      "restore_failed": "the store refused the change and part of it could not be put back. Check the prices in the store.",
+      "read_back_mismatch": "the store did not keep the new price; it was put back.",
+      "platform_unavailable": "the store cannot be reached right now.",
+      "undo_failed": "The store refused the undo. The change is still in place; try again.",
+      "undo_incomplete": "Undo stopped half way. Check the prices in the store.",
+      "action_not_done": "This change cannot be undone now (already undone or not done).",
+      "action_not_undoable": "This one was done by you, so there is nothing to undo here.",
+      "action_not_waiting": "This was already marked.",
+      "action_not_planned": "This change already ran.",
+      "decision_not_approved": "The recommendation is not approved.",
+      "action_not_found": "The change was not found.",
+      "store_not_found": "The store was not found.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again.",
+      "unclear_write": "a change got no answer and the store could not be read back.",
+      "unclear_undo": "the undo got no answer and the store could not be read back.",
+      "cleanup_failed": "the new bundle could not be removed from the store. It is a draft (not for sale); delete it in the store.",
+      "stuck": "it stopped half way.",
+      "interrupted": "it stopped before finishing; the store was left as it was.",
+      "currency_mismatch": "the price in the store is in another currency.",
+      "currency_changed": "The store currency changed since the change, so it cannot be put back.",
+      "needs_check": "Not sure what the store has now. Look at the prices in the store, then check again.",
+      "action_not_needs_check": "There is nothing to check for this change."
+    },
+    "check": "Check the store again",
+    "impact": {
+      "title": "Real impact so far — an estimate, not a promise",
+      "known": "Sold {{actual}} units on {{days}} days with stock, against about {{expected}} expected from the 28 days before the discount ({{perDay}} a day): {{impact}} units.",
+      "note": "The estimate counts everything that changed the sales in those days, not only the discount.",
+      "reason": {
+        "too_short": "Too early to tell: the discount has run fewer than 14 full days.",
+        "few_usable_days": "Unknown: the product was in stock with the store open on fewer than 14 of the days, so the sales can't be compared.",
+        "no_baseline": "Unknown: no day in the 28 days before the discount had the product in stock, so there is nothing to compare with."
+      }
+    }
+  },
+  "promote": {
+    "title": "What to promote",
+    "intro": "Products with a good margin and plenty of stock, and the math for an ad budget you choose. AIAxon never runs an ad for you.",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "product": "Product",
+    "chooseProduct": "Choose a product",
+    "cannotPromise": "We can't promise these sales. Nobody knows in advance how many sales an ad will bring.",
+    "candidates": {
+      "title": "Products worth promoting",
+      "intro": "Good margin, enough stock for at least 30 days, in season and not falling. Approve or reject them on the Decisions screen.",
+      "empty": "No product stands out right now. A product needs a purchase cost, a margin of at least 20% (or your minimum margin, if higher) and enough stock."
+    },
+    "adText": {
+      "write": "Write ad text",
+      "label": "Suggested ad text",
+      "check": "Read it before you use it. You publish it yourself.",
+      "noPhotos": "We don't have your product photos yet: add your own."
+    },
+    "breakEven": {
+      "title": "Ad break-even",
+      "intro": "Type the budget you are thinking of. We show how many extra sales would pay for it, from the product's profit per unit.",
+      "budget": "Ad budget (₪)",
+      "calculate": "Calculate",
+      "unitsNeeded": "extra sales pay for the ad",
+      "profitFrom": "Profit starts from extra sale {{unit}}.",
+      "profitLine": "Price {{price}} ₪ incl. VAT is {{net}} ₪ without VAT; minus cost {{cost}} ₪ leaves {{profit}} ₪ per unit.",
+      "variant": "Variant",
+      "anyVariant": "All variants (only when they share one price and cost)"
+    },
+    "periods": {
+      "title": "Ads you ran",
+      "intro": "Mark the days of an ad you ran, and compare the product's sales before and during it.",
+      "startsOn": "First day",
+      "endsOn": "Last day",
+      "budget": "Budget (₪, optional)",
+      "where": "Where it ran (optional)",
+      "whereNone": "Not saying",
+      "mark": "Mark the ad",
+      "empty": "No ads marked yet.",
+      "running": "still running",
+      "budgetLine": "budget {{budget}} ₪",
+      "compare": "Compare sales",
+      "delete": "Delete",
+      "note": {
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "google": "Google",
+        "tiktok": "TikTok",
+        "other": "Other"
+      }
+    },
+    "compare": {
+      "title": "Sales before and during the ad: {{product}}",
+      "what": "What",
+      "before": "Before",
+      "during": "During",
+      "difference": "Difference",
+      "none": "–",
+      "rows": {
+        "period": "Days",
+        "days": "Number of days",
+        "usableDays": "Days counted",
+        "unitsPerDay": "Units per day",
+        "salesPerDay": "Sales per day (excl. VAT)"
+      },
+      "leftOut": "{{days}} days during the ad were left out: the product was out of stock, the store was closed, or we have no data.",
+      "notCause": "This shows what happened, not what the ad caused: sales also change with seasons and chance. While an ad still runs, we count up to yesterday.",
+      "leftOutBefore": "{{days}} days before the ad were left out: the product was out of stock, the store was closed, or we have no data."
+    },
+    "errors": {
+      "cost_missing": "This product has no purchase cost yet. Enter it on the Costs screen first.",
+      "no_profit_per_unit": "This product earns nothing per sale at its current price, so no number of sales would pay for an ad.",
+      "product_not_found": "The product was not found.",
+      "product_required": "Choose a product.",
+      "dates_required": "Choose the first and the last day.",
+      "budget_empty": "Type a budget.",
+      "budget_invalid": "Type the budget as a number, for example 100 or 99.50.",
+      "budget_negative": "The budget can't be negative.",
+      "budget_not_positive": "The budget must be more than 0.",
+      "budget_too_many_decimals": "Use at most 2 decimals.",
+      "budget_too_large": "The budget must be less than 1,000,000 ₪.",
+      "ad_text_refused": "The suggested text broke our rules (a number we didn't compute, or a promise), so it is not shown. Try again.",
+      "llm_failed": "The text writer is not available right now. Try again later.",
+      "no_price": "This product has no price.",
+      "starts_in_future": "Mark the ad once it has started.",
+      "ends_before_starts": "The last day must be on or after the first day.",
+      "too_long": "An ad period can be at most a year.",
+      "ad_period_not_found": "The ad was not found.",
+      "store_not_found": "The store was not found.",
+      "network": "No connection to the server. Try again.",
+      "unknown": "Something went wrong. Try again.",
+      "choose_variant": "This product's variants have different prices or costs. Choose one variant.",
+      "variant_not_found": "The variant was not found.",
+      "starts_too_early": "Check the first day: it is too far in the past."
+    },
+    "ads": {
+      "title": "Ad spend in the period",
+      "note": "All the store's campaigns on the ad's days, not only this product's. Read-only: the system never runs or changes an ad.",
+      "fake": "Fake data",
+      "spend": "Spend",
+      "impressions": "Impressions",
+      "clicks": "Clicks",
+      "results": "Results",
+      "partial": "Ad data covers only {{have}} of the {{days}} days."
+    }
+  },
+  "invoices": {
+    "title": "Supplier invoices",
+    "loading": "Loading…",
+    "noStore": "No store is connected yet.",
+    "intro": "Upload a supplier invoice. The system reads it and suggests lines. Check each one against your invoice: a cost is saved only when you confirm that line.",
+    "noVat": "Prices are taken without VAT, as they are written on supplier invoices.",
+    "upload": "Upload an invoice",
+    "fileHelp": "PNG, JPG, PDF (first 3 pages) or text, up to 5 MB. The file itself is not kept.",
+    "fakeReader": "Demo mode: there is no image reading on this server, only text files can be read.",
+    "reading": "Reading the invoice…",
+    "empty": "No invoices yet.",
+    "status": {
+      "read": "Waiting for you: {{n}}",
+      "confirmed": "All lines answered",
+      "failed": "Could not be read"
+    },
+    "line": {
+      "read": "Read: {{quantity}} × ₪{{unit}}, line total ₪{{total}}",
+      "needsCheck": "Quantity × price does not give the line total. Check against your invoice.",
+      "product": "Product",
+      "chooseProduct": "Choose a product",
+      "currentCost": "Cost now: ₪{{cost}}",
+      "noCostYet": "No cost saved yet",
+      "quantity": "Quantity",
+      "unitCost": "Cost per unit (₪, without VAT)",
+      "confirm": "Confirm cost",
+      "skip": "Skip",
+      "saved": "Cost ₪{{cost}} saved for {{product}}",
+      "skipped": "Skipped, nothing saved"
+    },
+    "errors": {
+      "unsupported_type": "Only PNG, JPG, PDF or text files can be uploaded.",
+      "file_too_large": "The file is too large (at most 5 MB).",
+      "file_empty": "The file is empty.",
+      "fake_reader_text_only": "This server can only read text files.",
+      "unreadable": "The file could not be read. Try a sharper scan or photo.",
+      "encoding": "The text file could not be read. Save it as UTF-8.",
+      "no_lines": "No invoice lines were found. A line needs a description, quantity, unit price and total.",
+      "variant_required": "Choose a product first.",
+      "cost_empty": "Enter a cost.",
+      "cost_invalid": "Write digits only, with an optional point, e.g. 85.50.",
+      "cost_negative": "A cost cannot be negative.",
+      "cost_too_many_decimals": "At most 2 digits after the point.",
+      "cost_too_large": "This number is too large.",
+      "quantity_invalid": "The quantity must be a number above 0.",
+      "variant_not_found": "This product was not found in the store.",
+      "line_already_decided": "This line was already answered. Reload the screen.",
+      "line_not_found": "This line was not found.",
+      "store_not_found": "The store was not found.",
+      "not_logged_in": "You need to log in.",
+      "network": "Cannot reach the server. Try again.",
+      "unknown": "Something went wrong. Try again.",
+      "ocr_busy": "The server is reading other invoices right now. Try again in a minute.",
+      "ocr_timeout": "Reading the file took too long. Try a smaller or sharper file.",
+      "image_too_large": "The picture or page is too large. Upload a smaller scan (about 300 dpi)."
+    }
+  },
+  "evidence": {
+    "title": "Evidence",
+    "intro": "What the owners answered to the decisions. These are counts of clicks, not proof that the decisions were right.",
+    "loading": "Loading...",
+    "noStore": "No store yet.",
+    "empty": "Nothing to show yet. Approve or reject a decision and it is counted here.",
+    "demo": "Demo store: some of these clicks may be sample ones made by the demo script, not by an owner.",
+    "openDecisions": "Open the decisions",
+    "byType": "By decision type",
+    "type": "Type",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "pending": "Waiting",
+    "accepted": "Accepted",
+    "acceptedNote": "Accepted = approved out of those answered. A dash means none were answered.",
+    "total": "Total",
+    "byWeek": "By week",
+    "week": "Week from",
+    "owners": "Owners who approved",
+    "noWeeks": "No approvals or rejections recorded yet.",
+    "errors": {
+      "unknown": "Something went wrong. Reload the page.",
+      "network": "Cannot reach the server. Check the connection.",
+      "store_not_found": "This store was not found.",
+      "not_logged_in": "Please log in again."
     }
   }
 }

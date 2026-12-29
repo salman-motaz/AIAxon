@@ -45,6 +45,8 @@ The first `make up` downloads images and installs packages (a few minutes). When
 | `make lint` | Check format and lint without changing anything (what CI runs) |
 | `make seed-store` | Fill the Shopify dev store with test data (see below) |
 | `make seed-decisions` | Development only: a demo store for the dev account (sign up on the website with `dev@aiaxon.local` first) with 3 fake pending decisions (re-running replaces the pending ones). Prints the store id and the website address to open, `http://localhost:<WEB_PORT>/?store=<id>` (`?store=` picks the store when the account has more than one) |
+| `make seed-demo` | Development only: the demo store with FAKE data and types 1–3 run on it (see "Demo store (fake data)" below). `ARGS="--as-of 2027-03-25"` for the end-of-winter case |
+| `make usage-report` | Beta numbers of every store: decisions accepted / rejected per type and per week (counts only, never an email) |
 | `make tunnel` | Public HTTPS address to the API, for Shopify (see below) |
 | `make backtest-model` | Score the demand model on the same windows as the simple methods (about 7 minutes; `ARGS="--windows 1"` for a quick check) |
 | `make dataset` / `make backtest` | Download the public dataset / score the forecasting methods on it (see below) |
@@ -163,6 +165,21 @@ make backtest   # about 5 minutes; writes ml/results/simple_methods.md
 The dataset is cleaned into our own sale lines (`backend/scripts/online_retail.py`) and turned into daily sales with the same code as a real store, closed days and likely stock-outs included. Then the last 12 × 28 days are forecast window by window, each only from the days before it, and scored with WAPE. Code: `app/forecast/simple.py` (the methods) and `app/forecast/backtest.py` (WAPE, windows), both pure and tested.
 
 `make backtest-model` runs the demand model (`app/forecast/model.py`) on the same 12 windows and writes `ml/results/model.md`; its simple-method columns must equal `simple_methods.md`.
+
+### Demo store (fake data)
+A store that exists only in our database (platform `demo`, FAKE: never synced, no Shopify), for showing types 1–3 together: 26 products (umbrella, summer shirt, charger, phone case, school bag ...), stock, purchase costs (2 products without a cost, on purpose; one raised by the supplier 10 days ago, for the cost-rise card), a delivery cost and made-up payment fees for one product (for the stop-selling card) and 400 days of generated orders with a seasonal shape (fixed seed). Then the worker's jobs run once, in order: daily sales → forecast → seasons (the fake LLM suggests, the script confirms every season as the owner would, except the charger's and the towel's, so the Decisions screen shows the "season not confirmed" banner and a low-confidence charger order) → profit, reorder, dead-stock and promote decisions → urgent alerts (FAKE outbox, nothing is sent). Code: `backend/scripts/seed_demo_store.py`. Finally the script makes three FAKE owner clicks on profit and promote decisions (two approvals, one rejection; no price changes), so the Evidence screen is not empty.
+
+```bash
+make up                 # database, Redis, API
+make migrate            # apply the migrations (make up also does it)
+make web                # then sign up on the website with dev@aiaxon.local (once)
+make seed-demo          # the demo store; prints the decisions, the emails and the address to open
+```
+Open the address it prints, `http://localhost:<WEB_PORT>/?store=<id>`. Expect: reorders for the umbrella (middle of winter) and the charger, both also emailed (`make mailbox`); a loss (earbuds) and a thin margin (USB cable); a discount 117.00 → 84.00 (night light) and a bundle (tablet stand + phone case). Nothing for the summer and school products (out of season), and no profit or dead-stock decision for the 2 products without a cost. Approving the discount changes the demo store's price; undo puts it back (Actions tab).
+
+The end-of-winter case: `make seed-demo ARGS="--as-of 2027-03-25"`. The history then ends on 2027-03-24 and the jobs run as if today were 2027-03-25. Winter ends on 03-31, before a 7-day delivery could arrive, so the umbrellas get **no** order. The statistics and profit screens always use the real date.
+
+Each run deletes the previous demo store (only that one: platform `demo`, `demo-store.local`) and makes it again, so the store id in the address changes. The fake decisions of `make seed-decisions` are a different store and stay.
 
 ### Test data in the dev store (`make seed-store`)
 Fills the Shopify dev store `aiaxon-dev` with 35 products (Hebrew names, ₪ prices incl. VAT, seasonal items, stock, purchase costs — some missing on purpose) and 250 orders over the last 12 months. Built-in demo cases: a product about to run out, dead stock, a loss, a thin margin, rising and falling sales. Code: `backend/scripts/seed_dev_store/`. The ML does **not** use this data; it trains on the public dataset.

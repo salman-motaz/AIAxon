@@ -7,15 +7,24 @@ import redis.asyncio as redis
 from fastapi import Depends, FastAPI, Response, status
 from redis.exceptions import RedisError
 
+from app.actions.routes import router as actions_router
+from app.alerts.routes import router as alerts_router
 from app.config import Settings, get_settings
 from app.costs.routes import router as costs_router
 from app.costs.shipping_routes import router as shipping_cost_router
 from app.decisions.routes import router as decisions_router
+from app.invoices.routes import router as invoices_router
+from app.llm.fake import DraftLLM
+from app.llm.provider import get_llm
 from app.login.routes import router as login_router
 from app.members.routes import router as members_router
 from app.profit.routes import router as profit_router
+from app.promote.routes import router as promote_router
+from app.seasons.routes import router as seasons_router
+from app.settings.routes import router as store_settings_router
 from app.stats.routes import router as stats_router
 from app.stores.routes import router as stores_router
+from app.usage.routes import router as usage_router
 from app.webhooks.routes import router as webhooks_router
 
 app = FastAPI(title="AIAxon API")
@@ -28,6 +37,13 @@ app.include_router(stats_router)
 app.include_router(costs_router)
 app.include_router(shipping_cost_router)
 app.include_router(profit_router)
+app.include_router(store_settings_router)
+app.include_router(seasons_router)
+app.include_router(alerts_router)
+app.include_router(actions_router)
+app.include_router(promote_router)
+app.include_router(invoices_router)
+app.include_router(usage_router)
 
 
 async def database_is_up(database_url: str) -> bool:
@@ -67,3 +83,14 @@ async def health(response: Response, settings: Annotated[Settings, Depends(get_s
         "status": "ok" if all_up else "error",
         **{name: "ok" if up else "error" for name, up in checks.items()},
     }
+
+
+@app.get("/config")
+async def public_config(settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """What the website needs to label fakes (final review I-6 b). Never a secret: no
+    key, address or model name, only who writes the explanations.
+
+    explanations_by: 'draft' when the FAKE template writer (DraftLLM) is in use, also
+    when a real provider is set without a key (get_llm falls back to it); else 'llm'.
+    """
+    return {"explanations_by": "draft" if isinstance(get_llm(settings), DraftLLM) else "llm"}

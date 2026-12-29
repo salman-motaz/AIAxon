@@ -29,7 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.db import store_session
 from app.money.vat import VatRate, money, rate_on
-from app.sales.daily_job import VAT_COUNTRY
+from app.sales.currency import IN_STORE_CURRENCY
+from app.sales.daily_job import VAT_COUNTRY, history_start
 from app.sales.totals import LineAmounts, OrderAmounts, ReturnAmounts, sales_totals
 from app.stats.summary import (
     ProductInfo,
@@ -202,17 +203,14 @@ async def store_stats(
 
 
 async def sync_times(conn: AsyncConnection):
-    """(start of the copied history, end of the last finished sync); None before the first."""
-    row = (
-        await conn.execute(
-            text(
-                "SELECT min(orders_since) FILTER (WHERE kind = 'history') AS history_since,"
-                " max(finished_at) AS synced_at"
-                " FROM core.sync_runs WHERE status = 'done'"
-            )
-        )
-    ).one()
-    return row.history_since, row.synced_at
+    """(start of the copied history, end of the last finished sync); None before the first.
+
+    A demo store has no sync: its history starts at its first order (history_start)
+    and synced_at stays None."""
+    synced_at = await conn.scalar(
+        text("SELECT max(finished_at) FROM core.sync_runs WHERE status = 'done'")
+    )
+    return await history_start(conn), synced_at
 
 
 async def vat_rates(conn: AsyncConnection) -> list[VatRate]:
@@ -244,7 +242,10 @@ async def load_sales(conn: AsyncConnection, start: datetime, end: datetime):
 
     Test orders are left out (Shopify leaves them out of its reports too).
     """
-    period_filter = "NOT o.is_test AND o.processed_at >= :start AND o.processed_at < :end"
+    period_filter = (
+        f"NOT o.is_test AND {IN_STORE_CURRENCY}"
+        " AND o.processed_at >= :start AND o.processed_at < :end"
+    )
     params = {"start": start, "end": end}
     orders = (
         await conn.execute(
@@ -288,7 +289,8 @@ async def load_returns(conn: AsyncConnection, start: datetime, end: datetime):
             " JOIN core.orders o ON o.id = r.order_id"
             " LEFT JOIN core.order_lines l ON l.id = r.order_line_id"
             f" {PRODUCT_OF_LINE}"
-            " WHERE NOT o.is_test AND r.refunded_at >= :start AND r.refunded_at < :end"
+            f" WHERE NOT o.is_test AND {IN_STORE_CURRENCY}"
+            " AND r.refunded_at >= :start AND r.refunded_at < :end"
             " ORDER BY r.refunded_at, r.platform_id"
         ),
         {"start": start, "end": end},

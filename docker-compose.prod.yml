@@ -1,0 +1,92 @@
+# A local "production-like" run of the production images. `make prod-up` / `make prod-down`.
+# Not a deployment (prototype). Secrets come from .env only; see docs/prototype/HOSTING.md.
+# Its own project name, so it never touches the development containers or database.
+name: aiaxon-prod
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: Dockerfile.prod
+  image: aiaxon-backend:prod
+  environment:
+    DATABASE_URL: postgresql://aiaxon_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/aiaxon
+    ADMIN_DATABASE_URL: postgresql://aiaxon:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/aiaxon
+    APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    REDIS_URL: redis://redis:6379/0
+    APP_ENV: production
+    APP_BASE_URL: ${APP_BASE_URL:-http://localhost:${WEB_PROD_PORT:-8080}}
+    PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+    SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
+    SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
+    SHOPIFY_WRITE_SCOPES: ${SHOPIFY_WRITE_SCOPES:-}
+    EXECUTOR_STORES: ${EXECUTOR_STORES:-}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    EMAIL_PROVIDER: ${EMAIL_PROVIDER:-outbox}
+    INVOICE_READER: ${INVOICE_READER:-}
+    # The LLM (draft = FAKE unless LLM_PROVIDER=openai_compatible and a key is set).
+    LLM_PROVIDER: ${LLM_PROVIDER:-draft}
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_BASE_URL: ${LLM_BASE_URL:-}
+    LLM_MODEL: ${LLM_MODEL:-}
+    ADS_PROVIDER: ${ADS_PROVIDER:-}  # empty: off; fake_meta = FAKE ad numbers
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: aiaxon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: aiaxon
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiaxon -d aiaxon"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *backend
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: arq app.worker.WorkerSettings
+    depends_on:
+      api:
+        condition: service_healthy  # the API applies the migrations first
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    image: aiaxon-web:prod
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "127.0.0.1:${WEB_PROD_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:

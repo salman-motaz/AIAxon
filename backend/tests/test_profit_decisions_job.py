@@ -7,6 +7,7 @@ Asia/Jerusalem and sell in ILS. The clock is NOW (2026-12-16 10:00 UTC), so the
 30-day period is 2026-11-16 .. 2026-12-15. Every number was calculated by hand.
 """
 
+import logging
 from datetime import UTC, timedelta
 
 import psycopg
@@ -414,7 +415,21 @@ async def test_the_first_sync_queues_the_forecast_and_the_profit_decisions(monke
 
     await sync_store_history({"redis": redis}, store)
 
-    assert redis.jobs == [
+    # Then the seasons, before the reorder decisions (tests/test_reorder_decisions_job.py).
+    assert redis.jobs[:2] == [
         (FORECAST, store, f"{FORECAST}:{store}"),
         (PROFIT_DECISIONS, store, f"{PROFIT_DECISIONS}:{store}"),
     ]
+
+
+@pytest.mark.anyio
+async def test_a_promise_means_no_explanation_but_the_decision_is_saved(shop, test_db, caplog):
+    """Final review I-3: no invented number, but "guaranteed" -> not shown (intent §10).
+    Logged with the matched word only, never the text."""
+    caplog.set_level(logging.WARNING)
+    counts = await run(shop, llm=FakeLLM("Raise the price and profit is guaranteed."))
+    assert (counts["created"], counts["no_explanation"]) == (2, 2)
+    lamp = decisions(test_db, shop.store_a)[(shop.lamp, "loss", "pending")]
+    assert lamp[6] is None and lamp[4] == LAMP_LOSS
+    assert "promise words ['guarante']" in caplog.text
+    assert "Raise the price" not in caplog.text

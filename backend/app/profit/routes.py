@@ -10,7 +10,7 @@ each line's revenue, cost and profit, and app/profit/summary.py adds them up per
 product and sets the flags (both pure, tested by hand). app/profit/load.py loads the
 rows and runs both (shared with the profit decisions job, M-2.3); this file only
 formats the answer (app/profit/text.py). Each number comes with its source: the costs' sources
-('store' / 'manual' / 'csv') per product, and the VAT rates of the period.
+('store' / 'manual' / 'csv' / 'invoice') per product, and the VAT rates of the period.
 
 Profit here = price paid without VAT, after discounts − purchase cost. Returns,
 shipping and fees are NOT in it. Beside it, each product and the totals have a

@@ -62,7 +62,7 @@ def flag_of(revenue: Decimal, profit: Decimal | None) -> str:
 
 @dataclass(frozen=True)
 class SourcedCost:
-    """One row of a variant's cost history, with its source: 'store', 'manual' or 'csv'."""
+    """One row of a variant's cost history and its source: 'store', 'manual', 'csv', 'invoice'."""
 
     period: CostPeriod
     source: str

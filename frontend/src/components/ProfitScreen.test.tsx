@@ -176,11 +176,12 @@ afterEach(() => {
 })
 
 describe('profit screen', () => {
-  it('is the tab after statistics and asks for 30 days', async () => {
+  it('is the tab after the decisions and asks for 30 days', async () => {
     const fn = mockApi()
     render(<App />)
     const tabs = within(await screen.findByRole('navigation')).getAllByRole('button').map((b) => b.textContent)
-    expect(tabs).toEqual([he.nav.stats, he.nav.profit, he.nav.costs, he.nav.decisions, he.nav.team])
+    const { stats, decisions, profit, costs, seasons, promote, invoices, actions, evidence, settings, team } = he.nav
+    expect(tabs).toEqual([stats, decisions, profit, costs, seasons, promote, invoices, actions, evidence, settings, team])
     fireEvent.click(screen.getByRole('button', { name: he.nav.profit }))
     expect(await screen.findByRole('heading', { name: he.profit.summaryTitle })).toBeInTheDocument()
     expect(fn.mock.calls.map((c) => c[0])).toContain('/api/stores/s1/profit?days=30')

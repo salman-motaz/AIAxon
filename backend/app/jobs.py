@@ -23,6 +23,12 @@ HANDLE_WEBHOOK = "handle_webhook"
 CATCH_UP = "catch_up_store"
 FORECAST = "forecast_store"
 PROFIT_DECISIONS = "profit_decisions_store"
+SUGGEST_SEASONS = "suggest_seasons_store"
+REORDER_DECISIONS = "reorder_decisions_store"
+DEAD_STOCK_DECISIONS = "dead_stock_decisions_store"
+PROMOTE_DECISIONS = "promote_decisions_store"
+LEARN_SEASONS = "learn_seasons_store"
+ADS_STATS = "ads_stats_store"
 
 
 class JobQueue(Protocol):
@@ -52,9 +58,15 @@ async def queue_catch_up(queue: JobQueue, store_id: UUID) -> None:
     await queue.enqueue_job(CATCH_UP, str(store_id), _job_id=f"{CATCH_UP}:{store_id}")
 
 
-async def queue_forecast(queue: JobQueue, store_id: UUID) -> None:
+async def queue_forecast(queue: JobQueue, store_id: UUID, then_decisions: bool = False) -> None:
     # Same job id rule as the catch-up: skipped only while one is waiting or running.
-    await queue.enqueue_job(FORECAST, str(store_id), _job_id=f"{FORECAST}:{store_id}")
+    # then_decisions (first sync only): the forecast job queues the reorder, dead-stock
+    # and promote decisions (and the store's own seasons, S-5.2) when it is done, so
+    # they never read a forecast that is not there yet.
+    # The nightly run leaves it off: those decisions have their own crons.
+    await queue.enqueue_job(
+        FORECAST, str(store_id), then_decisions=then_decisions, _job_id=f"{FORECAST}:{store_id}"
+    )
 
 
 async def queue_profit_decisions(queue: JobQueue, store_id: UUID) -> None:
@@ -62,3 +74,36 @@ async def queue_profit_decisions(queue: JobQueue, store_id: UUID) -> None:
     await queue.enqueue_job(
         PROFIT_DECISIONS, str(store_id), _job_id=f"{PROFIT_DECISIONS}:{store_id}"
     )
+
+
+async def queue_season_suggestions(queue: JobQueue, store_id: UUID) -> None:
+    # Same job id rule: pressing the button twice runs it once.
+    await queue.enqueue_job(SUGGEST_SEASONS, str(store_id), _job_id=f"{SUGGEST_SEASONS}:{store_id}")
+
+
+async def queue_reorder_decisions(queue: JobQueue, store_id: UUID) -> None:
+    # Same job id rule: the nightly run and the one after the first sync never overlap.
+    await queue.enqueue_job(
+        REORDER_DECISIONS, str(store_id), _job_id=f"{REORDER_DECISIONS}:{store_id}"
+    )
+
+
+async def queue_dead_stock_decisions(queue: JobQueue, store_id: UUID) -> None:
+    await queue.enqueue_job(
+        DEAD_STOCK_DECISIONS, str(store_id), _job_id=f"{DEAD_STOCK_DECISIONS}:{store_id}"
+    )
+
+
+async def queue_promote_decisions(queue: JobQueue, store_id: UUID) -> None:
+    await queue.enqueue_job(
+        PROMOTE_DECISIONS, str(store_id), _job_id=f"{PROMOTE_DECISIONS}:{store_id}"
+    )
+
+
+async def queue_learn_seasons(queue: JobQueue, store_id: UUID) -> None:
+    # Same job id rule: the nightly run and the one after the first sync never overlap.
+    await queue.enqueue_job(LEARN_SEASONS, str(store_id), _job_id=f"{LEARN_SEASONS}:{store_id}")
+
+
+async def queue_ads_stats(queue: JobQueue, store_id: UUID) -> None:
+    await queue.enqueue_job(ADS_STATS, str(store_id), _job_id=f"{ADS_STATS}:{store_id}")

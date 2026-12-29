@@ -73,6 +73,23 @@ describe('language switcher', () => {
   })
 })
 
+describe('tab in the address', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('opens the decisions tab from the link in an alert email', async () => {
+    window.history.replaceState(null, '', '/?tab=decisions')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: he.decisions.title })).toBeInTheDocument()
+    expect(pressed(he.nav.decisions)).toBe('true')
+  })
+
+  it('opens statistics for an unknown tab', async () => {
+    window.history.replaceState(null, '', '/?tab=nope')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: he.stats.title })).toBeInTheDocument()
+  })
+})
+
 describe('saved language on start', () => {
   // The i18n module reads localStorage when it loads, so load it again fresh.
   async function loadFresh() {

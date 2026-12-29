@@ -1,16 +1,19 @@
-"""The profit decisions of one store, as a background job (M-2.3).
+"""The profit decisions of one store, as a background job (M-2.3, M-6.1, S-6.2).
 
 Runs in the worker every night (after the forecast) and once after a store's first
 history sync (app/worker.py). Three steps:
 
 1. Read (one store session): the Profit screen's own numbers for the last 30 days
-   (app/profit/load.py), then the pure rules pick the decisions
-   (app/profit/decisions.py).
+   (loss, thin margin) and for the last 90 days (stop selling: its full contribution
+   margin), and each variant's last cost change (cost rise) (app/profit/load.py),
+   then the pure rules pick the decisions (app/profit/decisions.py): one card per
+   product for loss / thin / stop selling, plus a cost-rise card.
 2. Explain, OUTSIDE any transaction: an LLM call can take seconds, and a database
    transaction must not stay open (holding a connection) while we wait.
-   Every text goes through explain()'s number check (ADR-0003). If the LLM fails or
-   writes a number the code did not give it, the decision is saved WITHOUT an
-   explanation: the owner still sees its numbers, never an invented one (intent §10).
+   Every text goes through explain()'s number check (ADR-0003) and promise-word check.
+   If the LLM fails, writes a number the code did not give it, or promises an outcome,
+   the decision is saved WITHOUT an explanation: the owner still sees its numbers,
+   never an invented one or a promise (intent §10).
 3. Write (one store session, one transaction, so the owner never sees half a run):
    - a new decision                 -> inserted (pending)
    - a pending one that still holds -> same id, and it keeps its created_at (when it
@@ -36,15 +39,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db import store_session
 from app.llm.base import LLMError, LLMProvider
-from app.llm.explain import InventedNumberError, explain
+from app.llm.explain import InventedNumberError, PromiseWordsError, explain
+from app.money.vat import rate_on
 from app.profit.decisions import (
     PERIOD_DAYS,
+    STOP_SELLING_DAYS,
     ProfitDecision,
     allowed_numbers,
+    cost_rise_decisions,
     explanation_prompt,
     profit_decisions,
+    stop_selling_decisions,
+    strongest_only,
 )
-from app.profit.load import load_profit
+from app.profit.load import load_cost_changes, load_profit
 
 log = logging.getLogger("aiaxon.profit")
 
@@ -53,12 +61,15 @@ REPEAT_AFTER = timedelta(days=30)
 
 
 async def explanation_of(llm: LLMProvider, decision: ProfitDecision) -> str | None:
-    """The checked explanation, or None if the LLM failed or invented a number."""
+    """The checked explanation, or None if the LLM failed, invented a number or promised."""
     try:
         return await explain(llm, explanation_prompt(decision), allowed_numbers(decision))
     except InventedNumberError as error:
         # The numbers only, never the text (it could be long, and is not shown anyway).
         log.warning("profit decision: explanation refused, invented %s", error.numbers)
+    except PromiseWordsError as error:
+        # The matched words only, never the text.
+        log.warning("profit decision: explanation refused, promise words %s", error.words)
     except LLMError as error:
         # The error's class only: a provider message could contain a key or a URL.
         log.warning("profit decision: LLM failed (%s)", type(error).__name__)
@@ -75,7 +86,14 @@ async def refresh_profit_decisions(
     # 1. Read.
     async with store_session(store_id, engine) as conn:
         data = await load_profit(conn, now, PERIOD_DAYS)
-    found = profit_decisions(data.rows, PERIOD_DAYS)
+        longer = await load_profit(conn, now, STOP_SELLING_DAYS)
+        cost_changes = await load_cost_changes(conn)
+    stop_selling = stop_selling_decisions(longer.rows, longer.contributions, STOP_SELLING_DAYS)
+    # One card per product: stop_selling replaces its loss / thin-margin card (a pending
+    # one is then removed below as "no longer holds").
+    found = strongest_only(profit_decisions(data.rows, PERIOD_DAYS), stop_selling)
+    today = data.last + timedelta(days=1)  # the period ends yesterday (store-local)
+    found += cost_rise_decisions(cost_changes, rate_on(today, data.rates), now)
 
     # 2. Explain (no transaction open).
     explanations = {}

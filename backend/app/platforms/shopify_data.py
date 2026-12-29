@@ -314,6 +314,10 @@ def parse_order(node: dict) -> OrderData:
     )
 
     refund_lines = []
+    # A line never gives back more units than it sold: extra units in the refunds would
+    # make net units negative and give back a purchase cost that was never spent. The
+    # money of a refund is kept as it is (it really left the store).
+    units_left = {line.platform_id: line.quantity for line in lines}
     # Shipping given back (VAT inside: subtotal + tax). Shopify's subtotal may already
     # be without VAT; we only use this to know IF shipping was refunded and to check
     # that the refunds add up, never as an exact amount on the screen.
@@ -325,13 +329,16 @@ def parse_order(node: dict) -> OrderData:
         for item in shipping_lines["nodes"]:
             shipping_refunded += money(item["subtotalAmountSet"]) + money(item["taxAmountSet"])
         for item in refund["refundLineItems"]["nodes"]:
+            line_id = item["lineItem"]["id"]
+            quantity = max(0, min(item["quantity"], units_left.get(line_id, item["quantity"])))
+            units_left[line_id] = units_left.get(line_id, quantity) - quantity
             refund_lines.append(
                 RefundLineData(
                     platform_id=item["id"],
                     refund_platform_id=refund["id"],
-                    line_platform_id=item["lineItem"]["id"],
+                    line_platform_id=line_id,
                     refunded_at=when(refund["createdAt"]),
-                    quantity=item["quantity"],
+                    quantity=quantity,
                     subtotal=money(item["subtotalSet"]),
                     tax=money(item["totalTaxSet"]),
                     restocked=RESTOCKED.get(item.get("restockType")),
@@ -403,9 +410,20 @@ class ShopifyReader:
         self._sleep = sleep
 
     async def query(
-        self, store_id: str, token: TokenProvider, query: str, variables: dict | None = None
+        self,
+        store_id: str,
+        token: TokenProvider,
+        query: str,
+        variables: dict | None = None,
+        retry_server_errors: bool = True,
     ) -> dict[str, Any]:
-        """Run one GraphQL query, waiting and retrying when Shopify asks us to slow down."""
+        """Run one GraphQL query, waiting and retrying when Shopify asks us to slow down.
+
+        retry_server_errors=False for mutations (app/platforms/shopify_write.py): a 5xx
+        answer may come after Shopify already applied the change, so sending it again
+        could make a second product. 429 / THROTTLED are still retried: Shopify refused
+        those before doing anything.
+        """
         url = f"https://{store_id}/admin/api/{API_VERSION}/graphql.json"
         for attempt in range(MAX_RETRIES):
             headers = {"X-Shopify-Access-Token": await token()}
@@ -413,6 +431,8 @@ class ShopifyReader:
                 response = await client.post(
                     url, headers=headers, json={"query": query, "variables": variables or {}}
                 )
+            if response.status_code >= 500 and not retry_server_errors:
+                raise PlatformDataError(f"Shopify answered {response.status_code} to a change")
             if response.status_code == 429 or response.status_code >= 500:
                 await self._sleep(2.0 * (attempt + 1))  # busy or a passing error: wait, retry
                 continue

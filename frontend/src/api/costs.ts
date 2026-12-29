@@ -5,7 +5,7 @@
 import { ApiError, request } from '@/api/decisions'
 import type { ProductStatus } from '@/api/stats'
 
-export type CostSource = 'store' | 'manual' | 'csv'
+export type CostSource = 'store' | 'manual' | 'csv' | 'invoice'
 
 export type VariantCost = {
   variant_id: string

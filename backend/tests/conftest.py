@@ -14,6 +14,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 
+# Tests never call a real LLM, whatever the developer's .env says (app/llm/provider.py).
+os.environ["LLM_PROVIDER"] = "draft"
+os.environ.pop("LLM_API_KEY", None)
+
 TEST_DATABASE = "aiaxon_test"
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 

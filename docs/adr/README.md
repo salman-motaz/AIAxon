@@ -12,6 +12,7 @@ One page per important technical decision: what we decided, why, what we rejecte
 | [0002](0002-store-isolation.md) | Store isolation with PostgreSQL Row-Level Security | Accepted | Salman |
 | [0003](0003-llm-never-calculates.md) | The LLM never calculates | Accepted | Motaz |
 | [0004](0004-decisions-model.md) | Decisions model | Accepted | Motaz |
+| [0005](0005-app-distribution.md) | How the beta stores install the app | **Draft — the team decides** | both |
 
 ## Template
 

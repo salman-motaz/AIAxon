@@ -7,6 +7,7 @@ that point at them.
 """
 
 import json
+import logging
 from collections.abc import AsyncIterator, Iterable
 from datetime import date, datetime
 from uuid import UUID
@@ -18,6 +19,8 @@ from app.costs.save import set_cost
 from app.platforms.base import OrderData, ProductData, RawRecord, VariantData
 
 BATCH = 100  # objects per transaction
+
+log = logging.getLogger("aiaxon.sync")
 
 
 async def batches(items: AsyncIterator, size: int = BATCH) -> AsyncIterator[list]:
@@ -198,6 +201,16 @@ async def save_variant(
 
 
 async def save_order(conn: AsyncConnection, store_id: UUID, order: OrderData) -> None:
+    store_currency = await conn.scalar(text("SELECT currency FROM core.stores"))
+    if order.currency != store_currency:
+        # Saved, but in no money figure (app/sales/currency.py). No amounts in the log.
+        log.warning(
+            "order %s of store %s is in %s, the store is in %s: left out of every figure",
+            order.name,
+            store_id,
+            order.currency,
+            store_currency,
+        )
     order_id = await conn.scalar(
         text("""
             INSERT INTO core.orders (store_id, platform_id, name, processed_at,

@@ -1,0 +1,40 @@
+# Production image for the backend. Not deployed yet (prototype); see docs/prototype/HOSTING.md.
+#
+# One image, two process types:
+#   api    (default CMD): applies the migrations, then starts uvicorn.
+#   worker              : same image, command `arq app.worker.WorkerSettings`
+FROM python:3.12-slim
+
+# uv installs the exact versions pinned in uv.lock.
+COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Invoice reading (S-4.2): Tesseract with Hebrew for images, poppler for PDF pages.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-heb poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Dependencies first (cached layer). --no-dev: no test or lint tools in production.
+# Compile them now, because the app user cannot write .pyc files into /opt/venv later.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --compile-bytecode
+
+# Only what runs: no tests, no development scripts.
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY app ./app
+
+# Not root: a bug in the app cannot change the image's files.
+RUN useradd --system --uid 10001 --no-create-home app
+USER app
+
+EXPOSE 8000
+
+# Hosts usually set PORT. `exec` lets uvicorn receive the stop signal directly.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

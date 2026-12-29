@@ -39,6 +39,7 @@ def variant(
     stock: dict | None = None,
     cost: str | None = None,  # Shopify's "Cost per item"; None = left empty
     sku: str | None = None,
+    tracked: bool = True,  # "Track quantity" in the store
 ) -> dict:
     stock = {LOCATION["id"]: 120} if stock is None else stock
     return {
@@ -50,7 +51,7 @@ def variant(
         "product": {"id": f"gid://shopify/Product/{product_n}"},
         "inventoryItem": {
             "id": f"gid://shopify/InventoryItem/{n}",
-            "tracked": True,
+            "tracked": tracked,
             "unitCost": {"amount": cost, "currencyCode": "ILS"} if cost else None,
             "inventoryLevels": page(
                 [
@@ -95,6 +96,7 @@ def order(
     test: bool = False,
     updated_at: str = "2026-12-11T18:17:15Z",
     transactions: list | None = None,
+    currency: str = "ILS",  # Order.currencyCode
 ) -> dict:
     return {
         "id": f"gid://shopify/Order/{n}",
@@ -103,7 +105,7 @@ def order(
         "createdAt": "2026-12-11T18:17:15Z",
         "updatedAt": updated_at,
         "cancelledAt": None,
-        "currencyCode": "ILS",
+        "currencyCode": currency,
         "taxesIncluded": True,
         "test": test,
         "displayFinancialStatus": "PAID",
@@ -180,6 +182,14 @@ SHOP = {
 THROTTLE = {"maximumAvailable": 2000.0, "currentlyAvailable": 1900, "restoreRate": 100.0}
 
 
+def operation(query: str) -> str:
+    """The GraphQL operation's name ("VariantsUpdate"), "" for an unnamed query."""
+    words = query.strip().split(maxsplit=2)
+    if len(words) >= 2 and words[0] in ("query", "mutation"):
+        return words[1].split("(")[0].split("{")[0]
+    return ""
+
+
 class FakeShopify:
     """Answers our queries from lists the test can change between syncs.
 
@@ -191,12 +201,44 @@ class FakeShopify:
         self.webhooks: list[dict] = []
         self.requests: list[dict] = []
         self.tokens: list[str] = []
+        # Writes (M-3.5): which VariantsUpdate calls (1 = the first) answer with userErrors,
+        # and the products made by BundleCreate.
+        self.fail_updates: set[int] = set()
+        self.updates = 0
+        self.created: list[dict] = []
+        # Faults by operation name and call number (1 = first call of that operation):
+        #   "502"           answer 502, change NOT applied
+        #   "502_applied"   apply the change, then answer 502
+        #   "timeout"       apply the change, then the answer never comes (ReadTimeout)
+        #   "timeout_before" the request times out before Shopify did anything
+        # broken_reads: VariantPrice / BundleRead answer 403 (cannot read the store).
+        self.faults: dict[tuple[str, int], str] = {}
+        self.calls: dict[str, int] = {}
+        self.broken_reads = False
+        self.currency = SHOP["currencyCode"]
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         self.requests.append(body)
         self.tokens.append(request.headers["X-Shopify-Access-Token"])
         query, variables = body["query"], body["variables"]
+        op = operation(query)
+        self.calls[op] = self.calls.get(op, 0) + 1
+        fault = self.faults.get((op, self.calls[op]))
+        if self.broken_reads and op in ("VariantPrice", "BundleRead"):
+            return httpx2.Response(403, json={"errors": "nope"})
+        if fault == "502":
+            return httpx2.Response(502, json={"errors": "bad gateway"})
+        if fault == "timeout_before":
+            raise httpx2.ReadTimeout("timed out", request=request)
+        response = self.answer(query, variables)
+        if fault == "502_applied":
+            return httpx2.Response(502, json={"errors": "bad gateway"})
+        if fault == "timeout":
+            raise httpx2.ReadTimeout("timed out", request=request)
+        return response
+
+    def answer(self, query: str, variables: dict) -> httpx2.Response:
         if "query Products" in query:
             data = {"products": page(self.products)}
         elif "query Variants" in query:
@@ -210,6 +252,27 @@ class FakeShopify:
         elif "query Stock(" in query:
             found = [v for v in self.variants if v["inventoryItem"]["id"] == variables["id"]]
             data = {"inventoryItem": {"variant": found[0]} if found else None}
+        elif "query VariantPrice" in query:
+            found = self.find(self.variants + self.created_variants(), variables["id"])
+            data = {"shop": {"currencyCode": self.currency}, "productVariant": found}
+        elif "query BundleRead" in query:
+            data = {"product": self.find(self.created, variables["id"])}
+        elif "mutation BundlePublish" in query:
+            found = self.find(self.created, variables["product"]["id"])
+            if found:
+                found["status"] = variables["product"]["status"]
+            data = {
+                "productUpdate": {
+                    "product": found and {"id": found["id"], "status": found["status"]},
+                    "userErrors": [] if found else [{"field": ["id"], "message": "gone"}],
+                }
+            }
+        elif "mutation VariantsUpdate" in query:
+            data = {"productVariantsBulkUpdate": self.update_variants(variables)}
+        elif "mutation BundleCreate" in query:
+            data = {"productCreate": self.create_product(variables["product"])}
+        elif "mutation BundleDelete" in query:
+            data = {"productDelete": self.delete_product(variables["input"]["id"])}
         elif "query Webhooks" in query:
             data = {"webhookSubscriptions": page(self.webhooks)}
         elif "mutation Subscribe" in query:
@@ -242,6 +305,64 @@ class FakeShopify:
         chunk = matching[start : start + 2]
         more = start + 2 < len(matching)
         return page(chunk, more, str(start + 2) if more else None)
+
+    def created_variants(self) -> list[dict]:
+        return [v for p in self.created for v in p["variants"]["nodes"]]
+
+    def update_variants(self, variables: dict) -> dict:
+        self.updates += 1
+        if self.updates in self.fail_updates:
+            return {
+                "productVariants": None,
+                "userErrors": [{"field": ["variants", "0", "price"], "message": "refused"}],
+            }
+        changed = []
+        for change in variables["variants"]:
+            node = self.find(self.variants + self.created_variants(), change["id"])
+            if node is None:
+                return {
+                    "productVariants": None,
+                    "userErrors": [{"field": ["variants"], "message": "not found"}],
+                }
+            if "price" in change:
+                node["price"] = change["price"]
+            if "compareAtPrice" in change:
+                node["compareAtPrice"] = change["compareAtPrice"]
+            if "inventoryItem" in change:
+                node["inventoryItem"] = {**node["inventoryItem"], **change["inventoryItem"]}
+            changed.append(
+                {"id": node["id"], "price": node["price"], "compareAtPrice": node["compareAtPrice"]}
+            )
+        return {"productVariants": changed, "userErrors": []}
+
+    def create_product(self, fields: dict) -> dict:
+        n = 900 + self.calls.get("BundleCreate", 0)
+        variant_node = {
+            "id": f"gid://shopify/ProductVariant/{n}",
+            "price": "0.00",
+            "compareAtPrice": None,
+            "inventoryItem": {"tracked": True},
+        }
+        product_node = {
+            **fields,
+            "id": f"gid://shopify/Product/{n}",
+            "variants": {"nodes": [variant_node]},
+        }
+        self.created.append(product_node)
+        return {
+            "product": {
+                "id": product_node["id"],
+                "variants": {"nodes": [{"id": variant_node["id"]}]},
+            },
+            "userErrors": [],
+        }
+
+    def delete_product(self, product_id: str) -> dict:
+        found = self.find(self.created, product_id)
+        if found is None:
+            return {"deletedProductId": None, "userErrors": [{"field": ["id"], "message": "gone"}]}
+        self.created.remove(found)
+        return {"deletedProductId": product_id, "userErrors": []}
 
     @staticmethod
     def find(nodes: list, node_id: str):

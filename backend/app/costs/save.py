@@ -18,7 +18,7 @@ async def set_cost(
     store_id: UUID,
     variant_id: UUID,
     cost: Decimal,
-    source: str,  # 'store' / 'manual' / 'csv'
+    source: str,  # 'store' / 'manual' / 'csv' / 'invoice'
     account_id: UUID | None,  # who typed it; None for the store's cost field
     now: datetime,
 ) -> bool:
